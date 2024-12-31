@@ -1,6 +1,6 @@
-# smbpndk-cli
+# smbcloud-cli
 
-This is a CLI program to access [SmbPndk](https://smbpndk.com/).
+This is a CLI program to access [smbcloud](https://smbcloud.com/).
 
 ## Installation
 
@@ -9,20 +9,20 @@ One can install this program in different ways.
 ### With Cargo
 
 ```bash
-cargo install smbpndk-cli
+cargo install smbcloud-cli
 ```
 
 ### Homebrew (MacOS/Linux)
 
 ```bash
-brew tap smbpndk/tap
+brew tap smbcloud/tap
 brew install cli
 ```
 
 ### With NPM
 
 ```
-npm i -g @smbpndk/cli
+npm i -g @smbcloud/cli
 ```
 
 ## Update
@@ -34,14 +34,14 @@ Simply rerun the installation command.
 ```bash
 
 # With cargo
-cargo uninstall smbpndk-cli
+cargo uninstall smbcloud-cli
 
 # With npm
-npm uninstall -g @smbpndk/cli
+npm uninstall -g @smbcloud/cli
 
 # With Homebrew
-brew untap smbpndk/tap 
-brew uninstall smbpndk/tap/cli
+brew untap smbcloud/tap 
+brew uninstall smbcloud/tap/cli
 ```
 
 ## Usage:
