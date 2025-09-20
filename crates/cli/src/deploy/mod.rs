@@ -1,14 +1,15 @@
 pub mod config;
+mod detect_runner;
 mod git;
 mod remote_messages;
 mod setup;
 
+use crate::deploy::detect_runner::detect_runner;
 use crate::token::get_smb_token;
 use crate::{
     account::{lib::is_logged_in, login::process_login},
     cli::CommandResult,
     deploy::config::check_project,
-    project::runner::detect_runner,
     ui::{fail_message, succeed_message, succeed_symbol},
 };
 use anyhow::{anyhow, Result};
