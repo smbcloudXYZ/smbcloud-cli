@@ -5,6 +5,8 @@ share. It is listed as **smbCloud** in the Productivity category and bundles
 the hosted MCP server at `https://api.smbcloud.xyz/v1/mcp`, with OAuth sign-in.
 Today the server covers the user's smbCloud Mail inboxes plus web search.
 
+OpenAI approved the first version in November 2026.
+
 It is the same plugin as the [Claude plugin](./claude-plugin.md), packaged a
 second time because OpenAI uses its own manifest fields and takes an upload
 instead of following a branch.
@@ -45,9 +47,9 @@ Docs outside `packaging/openai/` can still describe `smb --mcp`.
 
 `mcp.json` puts the OAuth settings at `mcpServers.smbcloud.extensions["com.openai"].auth`,
 as OpenAI's build docs show. The generic Agent Plugins schema 1.0.0 does not
-allow `extensions` on a server entry. If the portal ever rejects it, drop the
-`extensions` block: the server's OAuth discovery already tells ChatGPT how to
-register and sign in.
+allow `extensions` on a server entry, but the portal accepted it. If it ever
+rejects it, drop the `extensions` block: the server's OAuth discovery already
+tells ChatGPT how to register and sign in.
 
 ## Versions and packaging
 
@@ -76,6 +78,20 @@ instruction to add another MCP server.
   they are approved.
 - The MCP server URL cannot be changed through the update flow.
 
+## Keeping the listing healthy
+
+Approval does not publish the plugin: press **Publish plugin** in the portal,
+then install it and make one call.
+
+After that, these have to stay true:
+
+- The reviewer demo account keeps working, with a mailbox and sample mail. Its
+  credentials live in the portal, never in this repository.
+- The domain challenge URL keeps serving the token, and the privacy and terms URLs
+  keep loading.
+- Tool names, descriptions and annotations count as reviewed surface. A renamed
+  tool is a new tool, and a new tool stays unavailable until OpenAI approves it.
+
 ## Requirements on the hosted server
 
 - Every tool sets `readOnlyHint`, `destructiveHint` and `openWorldHint`, and has a
@@ -83,10 +99,13 @@ instruction to add another MCP server.
 - OAuth discovery: protected resource metadata, authorization server metadata
   with PKCE `S256`, and a registration endpoint. ChatGPT registers itself through
   dynamic client registration.
+- Scopes: ChatGPT requests every scope the metadata lists, so only `mcp` is
+  advertised. It also keeps asking for scopes it read earlier, so the server
+  grants a self-registered client the ones it may have and drops the rest instead
+  of failing with `invalid_scope`.
 - Domain verification: `https://api.smbcloud.xyz/.well-known/openai-apps-challenge`
-  returns the token from the portal as plain text. The API reads it from its own
-  configuration, so it is added there (in the API repository) once the portal has
-  issued it.
+  returns the token from the portal as plain text. The token is public by design
+  and is checked into the API repository, so changing it is a commit and a deploy.
 
 ## Submitting
 
@@ -95,13 +114,16 @@ with Apps Management Write, after the organization's identity is verified:
 
 1. Upload the ZIP and fix any Metadata & Skills findings.
 2. Connect the MCP server: URL `https://api.smbcloud.xyz/v1/mcp`, authentication
-   OAuth. The portal shows a domain challenge token. Add it to the API's
-   configuration, deploy, then Verify Domain. Connect, sign in on the smbCloud consent
+   OAuth. The portal shows a domain challenge token. Commit it in the API
+   repository, deploy, then Verify Domain. Connect, sign in on the smbCloud consent
    page, and wait for the tool scan.
 3. Review details: reviewer credentials for an smbCloud account that has a
    mailbox with sample mail and no MFA, the demo video URL, the test cases
    (prefilled from `plugin.json`), and a justification for each tool annotation.
-4. Submit for review and complete the attestations. Feedback arrives by email.
+4. Submit for review and complete the attestations. Answer any non-blocking
+   finding in the submission context; the first submission had one about the
+   category, since the listing is broader than today's tools. Feedback arrives by
+   email.
 5. After approval, publish from the portal.
 
 ### Annotation justifications
