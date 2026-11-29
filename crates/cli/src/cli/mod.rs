@@ -63,6 +63,24 @@ pub struct Cli {
     )]
     pub mcp_scope: McpScope,
 
+    /// Run as an ACP (Agent Client Protocol) agent over stdio, for editors.
+    /// The subcommand is ignored.
+    #[arg(long, conflicts_with_all = ["mcp", "tui"])]
+    pub acp: bool,
+
+    /// Choose the agent's model provider and store its API key.
+    #[arg(long, hide = true, conflicts_with = "mcp")]
+    pub setup: bool,
+
+    /// List the models the agent's provider serves.
+    #[arg(long, hide = true, conflicts_with = "mcp")]
+    pub list_models: bool,
+
+    /// With --acp, run the agent's file changes, commands and smbCloud changes
+    /// without asking.
+    #[arg(long, hide = true, requires = "acp")]
+    pub yolo: bool,
+
     #[command(subcommand)]
     pub command: Option<Commands>,
 }
@@ -138,6 +156,12 @@ pub enum Commands {
         #[clap(subcommand)]
         command: cloud_auth::cli::Commands,
     },
+    #[clap(about = "Chat with the smbCloud agent in your terminal.")]
+    Agent {
+        /// Run file changes, commands and smbCloud changes without asking.
+        #[arg(long)]
+        yolo: bool,
+    },
     #[clap(about = "Run and control XCRS ControlKit on Apple devices.")]
     ControlKit {
         #[clap(subcommand)]
@@ -167,6 +191,31 @@ mod tests {
             .expect("automation MCP arguments should parse");
 
         assert_eq!(cli.mcp_scope, McpScope::Automation);
+    }
+
+    #[test]
+    fn acp_runs_without_a_subcommand() {
+        let cli = Cli::try_parse_from(["smb", "--acp", "--yolo"]).expect("ACP should parse");
+
+        assert!(cli.acp && cli.yolo);
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn acp_rejects_the_other_interfaces() {
+        assert!(Cli::try_parse_from(["smb", "--acp", "--mcp"]).is_err());
+        assert!(Cli::try_parse_from(["smb", "--acp", "--tui"]).is_err());
+    }
+
+    // An ACP client runs terminal auth by adding `--setup` to the agent's
+    // arguments, which may already include `--acp`.
+    #[test]
+    fn setup_parses_alone_and_after_acp() {
+        for arguments in [&["smb", "--setup"][..], &["smb", "--acp", "--setup"][..]] {
+            let cli = Cli::try_parse_from(arguments).expect("setup should parse");
+
+            assert!(cli.setup);
+        }
     }
 
     #[test]

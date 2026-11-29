@@ -162,6 +162,10 @@ jobs:
       - name: Test — all workspace members (host targets)
         run: cargo test --workspace --exclude smbcloud-auth-sdk-wasm
 
+      # Behind a feature because it builds a test-only MCP server binary.
+      - name: Test — ACP conformance (smb --acp)
+        run: cargo test -p smbcloud-cli --features acp-conformance --test acp_conformance
+
   # ── Cross-platform build ────────────────────────────────────────────────────
   # Gated on `rust`, not just crates/cli: cfg(windows) code also lives in the
   # dependency crates, and this is the only job that compiles it on Windows.
