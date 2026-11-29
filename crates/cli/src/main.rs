@@ -4,7 +4,7 @@ use {
     console::style,
     smbcloud_cli::{
         account::{login::process_login, logout::process_logout, me::process_me, process_account},
-        clear_smb_token,
+        agent, clear_smb_token,
         cli::{Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
@@ -102,6 +102,24 @@ async fn main() {
     };
     smbcloud_cli::interface::set_interface(interface);
 
+    if cli.acp
+        || cli.setup
+        || cli.list_models
+        || matches!(cli.command, Some(Commands::Agent { .. }))
+    {
+        match run_agent(cli).await {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                eprintln!(
+                    "{} {}",
+                    style("✘".to_string()).for_stderr().red(),
+                    style(format!("{e:#}")).red()
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+
     // MCP mode runs a stdio server instead of a one-shot command. It implies
     // non-interactive, and all diagnostics must go to stderr so the stdout
     // JSON-RPC stream stays clean.
@@ -142,6 +160,24 @@ async fn main() {
             }
             std::process::exit(1);
         }
+    }
+}
+
+/// The smbCloud agent: setup, the model list, the ACP server or the terminal UI.
+///
+/// `setup_logging` is skipped on purpose. The agent starts `smb --mcp` as a child,
+/// which truncates the shared log file, so the agent logs to stderr instead.
+async fn run_agent(cli: Cli) -> Result<()> {
+    if cli.setup {
+        agent::setup().await
+    } else if cli.list_models {
+        agent::list_models().await
+    } else if cli.acp {
+        smbcloud_cli::ci::set_ci(true);
+        agent::serve_acp(cli.environment, cli.yolo).await
+    } else {
+        let yolo = matches!(cli.command, Some(Commands::Agent { yolo: true }));
+        agent::run_tui(cli.environment, yolo).await
     }
 }
 
@@ -216,6 +252,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Tenant { command }) => process_tenant(cli.environment, command).await,
         Some(Commands::ControlKit { command }) => process_controlkit(command).await,
         Some(Commands::Migrate {}) => process_migrate(cli.environment).await,
+        Some(Commands::Agent { .. }) => unreachable!("handled in main: the agent has no spinner"),
         None => unreachable!("handled above: bare invocation prints help and exits"),
     }
 }

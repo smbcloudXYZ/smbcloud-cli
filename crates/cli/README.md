@@ -76,6 +76,44 @@ pip uninstall smbcloud-cli
 smb --help
 ```
 
+## smb as an agent
+
+`smb` is also an [Agent Client Protocol](https://agentclientprotocol.com) agent, built on
+[Ed](https://github.com/ondeinference/ed). Ask it to deploy an app, look into a failed
+deployment or list your Mail inboxes. The model is hosted, either by Onde Inference or by an
+OpenAI API compatible endpoint that you choose.
+
+```sh
+smb login      # your smbCloud account, used by the smbCloud tools
+smb --setup    # the model provider and its API key
+smb agent      # chat in the terminal
+```
+
+To use it from an editor, point the editor at `smb --acp`. In Zed's settings:
+
+```json
+{
+  "agent_servers": {
+    "smb": { "type": "custom", "command": "smb", "args": ["--acp"] }
+  }
+}
+```
+
+The agent can read and edit files in your project, run commands and use the same smbCloud tools
+as `smb --mcp`. What it reads, files included, is sent to the model provider. It asks before it
+edits a file, runs a command or uses an smbCloud tool that changes something or can return a
+secret. `smb agent --yolo` turns those prompts off.
+
+| Variable | Effect |
+|---|---|
+| `ONDE_API_KEY` | Onde Inference key (`app-id:app-secret`) |
+| `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | An OpenAI API compatible endpoint |
+| `SMB_AGENT_PROVIDER` | `onde` or `openai`, when both are configured |
+| `SMB_AGENT_MODEL` | The model to use |
+| `SMB_AGENT_YOLO` | `1` approves every action |
+| `SMB_AGENT_MCP_SMBCLOUD` | `off` runs without the smbCloud tools |
+| `SMB_AGENT_DATA_DIR` | Where the key and sessions are stored |
+
 ## Contributing
 
 To work on the CLI locally:

@@ -21,8 +21,18 @@ readme = "README.md"
 name = "smb"
 path = "src/main.rs"
 
+# The MCP server the ACP conformance suite connects to. Release builds never include it.
+[[bin]]
+name = "smb-acp-mcp-stub"
+path = "src/bin/smb_acp_mcp_stub.rs"
+required-features = ["acp-conformance"]
+
+[features]
+acp-conformance = ["dep:ed-mcp"]
+
 [dependencies]
 anyhow = { workspace = true }
+async-trait = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true, features = ["derive", "env"] }
@@ -31,6 +41,9 @@ console = { workspace = true }
 crossterm = { workspace = true }
 dialoguer = { workspace = true }
 dirs = { workspace = true }
+ed-acp = { workspace = true }
+ed-acp-tui = { workspace = true }
+ed-mcp = { workspace = true, features = ["test-server"], optional = true }
 
 git2 = { workspace = true }
 
@@ -66,6 +79,9 @@ tracing-bunyan-formatter = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["registry", "env-filter"] }
 url-builder = { workspace = true }
 xcrs = { workspace = true }
+
+[dev-dependencies]
+ed-acp-testkit = { workspace = true }
 
 [target.'cfg(not(windows))'.dependencies]
 openssl = { workspace = true }
