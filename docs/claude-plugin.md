@@ -64,6 +64,14 @@ Submission happens in the developer portal at <https://claude.ai/directory/manag
 A submission is per plugin folder, and the limit is 10 submissions per
 organization per 24 hours.
 
+## The MCP connector
+
+A hosted server bundled in a plugin shows as unregistered until the server is
+also submitted as an **MCP connector** (**Submit new**, then **MCP connector**,
+with `https://api.smbcloud.xyz/v1/mcp`). It is a separate submission from the
+plugin bundle. Its "Connect and authorize" step signs in the way claude.ai does,
+so it exercises the confidential registration above.
+
 ## What the directory checks
 
 These rules caused real validation findings or are easy to break later:
@@ -99,6 +107,11 @@ MCP authorization flow:
 - Protected-resource metadata whose `resource` equals the MCP URL exactly.
 - Authorization server metadata with PKCE `S256`, `none` among the token endpoint
   auth methods, and a registration endpoint (dynamic client registration).
+- Registration for both kinds of Claude client. Claude Code registers as a public
+  client (`none`) with a loopback callback. claude.ai registers as a confidential
+  web client (`client_secret_post` or `client_secret_basic`) and needs a secret
+  back. A server that accepts only `none` works in Claude Code and fails in
+  claude.ai. PKCE stays required for both.
 - Callbacks for `https://claude.ai/api/mcp/auth_callback` and loopback
   redirects with any port for Claude Code.
 - Refresh token rotation for public clients.
