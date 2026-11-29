@@ -71,7 +71,9 @@ pub(crate) fn print_mail_app_detail(mail_app: &MailApp) {
     }
     print_field("Created at", mail_app.created_at.to_rfc3339());
     print_field("Updated at", mail_app.updated_at.to_rfc3339());
-    print_string_map("Lambda config", &mail_app.lambda_config);
+    if mail_app.billing_active != Some(false) {
+        print_string_map("Lambda config", &mail_app.lambda_config);
+    }
 
     print_heading("Inboxes");
     if mail_app.inboxes.is_empty() {
