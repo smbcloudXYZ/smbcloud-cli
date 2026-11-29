@@ -61,9 +61,14 @@ pub(crate) fn print_mail_app_detail(mail_app: &MailApp) {
     print_field("AWS region", &mail_app.aws_region);
     print_field("Project ID", mail_app.project_id.to_string());
     print_field("Tenant ID", mail_app.tenant_id.to_string());
-    print_field("SES inbound MX", &mail_app.ses_inbound_mx_value);
-    print_field("Inbound bucket", &mail_app.inbound_bucket_name);
-    print_field("Inbound prefix", &mail_app.inbound_email_key_prefix);
+    print_optional_field("Billing", mail_app.billing_status.as_deref());
+    if mail_app.billing_active == Some(false) {
+        println!("Choose a Mail plan in the web console before setting up this app.");
+    } else {
+        print_field("SES inbound MX", &mail_app.ses_inbound_mx_value);
+        print_field("Inbound bucket", &mail_app.inbound_bucket_name);
+        print_field("Inbound prefix", &mail_app.inbound_email_key_prefix);
+    }
     print_field("Created at", mail_app.created_at.to_rfc3339());
     print_field("Updated at", mail_app.updated_at.to_rfc3339());
     print_string_map("Lambda config", &mail_app.lambda_config);
