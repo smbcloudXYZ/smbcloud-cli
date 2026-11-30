@@ -406,16 +406,17 @@ pub fn forget_in(dir: &Path) -> std::io::Result<()> {
     }
 }
 
-/// `env` file content without the lines that set any of `names`.
+/// `env` file content without the lines that set any of `names`. Lines are read the way
+/// `ed-acp` loads them, so a hand-written `NAME = value` is removed too.
 fn without_vars(existing: &str, names: &[&str]) -> String {
     let mut out = existing
         .lines()
         .filter(|line| {
             let line = line.trim();
             let line = line.strip_prefix("export ").unwrap_or(line);
-            !names
-                .iter()
-                .any(|name| line.starts_with(&format!("{name}=")))
+            !line
+                .split_once('=')
+                .is_some_and(|(key, _)| names.contains(&key.trim()))
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -743,6 +744,27 @@ mod tests {
         forget_in(dir.path()).unwrap();
 
         assert!(!dir.path().join("env").exists());
+    }
+
+    #[test]
+    fn forgetting_removes_hand_written_lines_that_ed_would_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("env"),
+            "ONDE_API_KEY = spaced:key\n\
+             export  SMB_AGENT_MODEL\t=onde-fast\n  \
+             export SMB_AGENT_PROVIDER= onde\n\
+             ONDE_API_KEY_OLD=kept\n\
+             # ONDE_API_KEY=commented\n",
+        )
+        .unwrap();
+
+        forget_in(dir.path()).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("env")).unwrap(),
+            "ONDE_API_KEY_OLD=kept\n# ONDE_API_KEY=commented\n"
+        );
     }
 
     #[test]
