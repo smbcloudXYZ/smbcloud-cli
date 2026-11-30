@@ -6,6 +6,7 @@
 //! the ones `smb --mcp` serves, run as a built-in MCP server.
 
 use {
+    crate::agent_onde_sign_in as sign_in,
     crate::token::{
         clear_smb_token::clear_smb_token, get_smb_token::get_smb_token, is_logged_in::is_logged_in,
     },
@@ -14,7 +15,12 @@ use {
     ed_acp::{
         agent_client_protocol::{
             self as acp,
-            schema::v1::{AuthMethod, AuthMethodAgent, AvailableCommand, ErrorCode},
+            schema::v1::{
+                AuthMethod, AuthMethodAgent, AvailableCommand, CompleteElicitationNotification,
+                CreateElicitationRequest, CreateElicitationResponse, ElicitationAction,
+                ElicitationRequestScope, ElicitationUrlMode, ErrorCode, RequestId,
+            },
+            Client, ConnectionTo,
         },
         ed_mcp::{switched_off, McpToolset, ServerSpec, SharedServer},
         llm, AgentInfo, AuthCtx, AuthProvider, CommandCtx, LlmConfig, LlmEnv, Profile, PromptCtx,
@@ -40,8 +46,12 @@ pub const INFO: AgentInfo = AgentInfo {
     },
 };
 
-/// Name of the built-in MCP server; a client-supplied server of this name wins.
+/// Name of the built-in MCP server; a client-supplied server of this name wins. Also the
+/// `SMB_AGENT_PROVIDER` value and auth method of smbCloud-paid inference.
 const SMBCLOUD: &str = "smbcloud";
+
+/// The id of the browser sign-in method, as the editor sends it in `authenticate`.
+const ONDE_METHOD: &str = "onde";
 
 /// `SharedServer` takes a plain `fn`, so the environment the agent was started with has to
 /// reach [`smbcloud_spec`] through a static.
@@ -80,29 +90,29 @@ fn mcp_server_spec(executable: PathBuf, environment: Environment) -> ServerSpec 
 /// Model a session on smbCloud inference starts with.
 const SMBCLOUD_DEFAULT_MODEL: &str = "onde-balanced";
 
-/// Whether the user chose a provider of their own: `SMB_AGENT_PROVIDER`, in the environment or
-/// in the file `smb agent --setup` writes. A key alone is not a choice, so an `ONDE_API_KEY`
-/// exported for another tool does not take over from the smbCloud session.
-fn uses_own_key() -> bool {
-    let name = INFO.env.var("PROVIDER");
-    if std::env::var(&name).is_ok_and(|value| !value.trim().is_empty()) {
-        return true;
-    }
-    INFO.env
-        .config_file_candidates()
-        .iter()
-        .find_map(|path| std::fs::read_to_string(path).ok())
-        .is_some_and(|content| sets_variable(&content, &name))
+/// Where a session's model credentials come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Credentials {
+    /// The default: the browser sign-in to Onde Inference, or a key stored by `--setup`.
+    SignIn,
+    /// A provider named in the process environment (`SMB_AGENT_PROVIDER=onde|openai`), with its
+    /// key there too: CI, scripts and the conformance suite.
+    Environment,
+    /// smbCloud-paid inference with the `smb login` session (`SMB_AGENT_PROVIDER=smbcloud`).
+    /// Opt-in until the server side is deployed.
+    SmbCloud,
 }
 
-/// Whether an `env` file gives `name` a value.
-fn sets_variable(content: &str, name: &str) -> bool {
-    content.lines().any(|line| {
-        let line = line.trim();
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        line.split_once('=')
-            .is_some_and(|(key, value)| key.trim() == name && !value.trim().is_empty())
-    })
+fn credentials() -> Credentials {
+    credentials_for(std::env::var(INFO.env.var("PROVIDER")).ok().as_deref())
+}
+
+fn credentials_for(provider: Option<&str>) -> Credentials {
+    match provider.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Credentials::SignIn,
+        Some(value) if value.eq_ignore_ascii_case(SMBCLOUD) => Credentials::SmbCloud,
+        Some(_) => Credentials::Environment,
+    }
 }
 
 /// Where smbCloud serves inference. The account token is sent here, so the host comes from the
@@ -156,17 +166,159 @@ fn smbcloud_config(environment: Environment) -> Option<LlmConfig> {
     })
 }
 
-/// What a session would use: the user's own key when they chose one, else the smbCloud session.
+/// The provider and key from the environment and the stored `env` file, when there is a key.
+fn stored_config() -> Option<LlmConfig> {
+    Some(LlmConfig::from_env(&INFO.env)).filter(|config| config.api_key.is_some())
+}
+
+/// What a session would use.
 fn inference_config(environment: Environment) -> Option<LlmConfig> {
-    if uses_own_key() {
-        Some(LlmConfig::from_env(&INFO.env)).filter(|config| config.api_key.is_some())
-    } else {
-        smbcloud_config(environment)
+    match credentials() {
+        Credentials::SmbCloud => smbcloud_config(environment),
+        Credentials::SignIn | Credentials::Environment => stored_config(),
     }
 }
 
-const NOT_SIGNED_IN: &str = "Not signed in. Run `smb login` in a terminal to use smbCloud \
-    inference, or `smb agent --setup` to use your own key.";
+fn not_signed_in() -> &'static str {
+    match credentials() {
+        Credentials::SmbCloud => {
+            "Not signed in to smbCloud. Run `smb login` in a terminal, or unset \
+             SMB_AGENT_PROVIDER to sign in with Onde Inference instead."
+        }
+        Credentials::SignIn | Credentials::Environment => {
+            "Not signed in. Run `smb agent --login` to sign in with Onde Inference in your \
+             browser, or `smb agent --setup` to paste a key."
+        }
+    }
+}
+
+/// The browser sign-in to Onde Inference, offered to every editor, including those that cannot
+/// run a sign-in in a terminal.
+struct OndeSignIn;
+
+#[async_trait]
+impl AuthProvider for OndeSignIn {
+    fn method(&self) -> AuthMethod {
+        AuthMethod::Agent(
+            AuthMethodAgent::new(ONDE_METHOD, "Sign in with Onde")
+                .description("Opens ondeinference.com in your browser to pick an app."),
+        )
+    }
+
+    fn llm_config(&self) -> Option<LlmConfig> {
+        stored_config()
+    }
+
+    async fn authenticate(&self, ctx: AuthCtx<'_>) -> acp::Result<()> {
+        // A key that works clears the gate without sending anyone to a browser.
+        if let Some(config) = stored_config() {
+            if sign_in::key_is_valid(&config).await {
+                return Ok(());
+            }
+        }
+        let flow = sign_in::begin().map_err(|reason| auth_error(&reason))?;
+        let outcome = if ctx.client_offers_url_elicitation() {
+            sign_in_through_client(ctx.connection, ctx.request_id, flow).await
+        } else {
+            tracing::info!("sign-in: opening {}", flow.authorize_url());
+            if !sign_in::open_browser(flow.authorize_url()) {
+                tracing::warn!("sign-in: no browser could be launched");
+            }
+            sign_in::complete_loopback(flow, store_grant).await
+        };
+        match outcome {
+            Ok(grant) => {
+                tracing::info!("sign-in: connected {}", grant.describe());
+                Ok(())
+            }
+            Err(reason) => Err(auth_error(&reason)),
+        }
+    }
+
+    async fn logout(&self) -> Result<()> {
+        if let Some(dir) = INFO.env.config_dir() {
+            sign_in::forget_in(&dir)?;
+        }
+        Ok(())
+    }
+}
+
+/// Clients such as Zed put their own "Sign-in did not complete:" in front of this.
+fn auth_error(reason: &str) -> acp::Error {
+    let mut message = reason.to_string();
+    if let Some(first) = message.get(..1) {
+        message.replace_range(..1, &first.to_uppercase());
+    }
+    acp::Error::new(
+        ErrorCode::InternalError.into(),
+        format!("{message}. Try again, or run `smb agent --login` in a terminal."),
+    )
+}
+
+fn store_grant(grant: &sign_in::Grant) -> std::result::Result<(), String> {
+    let dir = INFO
+        .env
+        .config_dir()
+        .ok_or("no config directory available")?;
+    sign_in::save_grant_in(&dir, grant, INFO.env.default_model)
+        .map_err(|error| format!("could not store the sign-in: {error}"))
+}
+
+/// The sign-in with the editor showing the page, as a URL elicitation, so the user sees where
+/// they are sent and the editor opens it. Declining ends the sign-in; an editor that fails the
+/// request gets a browser opened from here.
+async fn sign_in_through_client(
+    connection: &ConnectionTo<Client>,
+    request_id: RequestId,
+    flow: sign_in::Flow,
+) -> std::result::Result<sign_in::Grant, String> {
+    let url = flow.authorize_url().to_string();
+    let elicitation_id = sign_in::random_token()?;
+    let ask = connection
+        .send_request(CreateElicitationRequest::new(
+            ElicitationUrlMode::new(
+                ElicitationRequestScope::new(request_id),
+                elicitation_id.clone(),
+                url.clone(),
+            ),
+            "Sign in to Onde Inference in your browser and pick an app for the smbCloud agent.",
+        ))
+        .block_task();
+    let signing_in = sign_in::complete_loopback(flow, store_grant);
+    tokio::pin!(signing_in);
+
+    // The page can be finished before the editor answers.
+    enum First {
+        Answer(acp::Result<CreateElicitationResponse>),
+        SignedIn(std::result::Result<sign_in::Grant, String>),
+    }
+    let first = tokio::select! {
+        answer = ask => First::Answer(answer),
+        result = &mut signing_in => First::SignedIn(result),
+    };
+    let result = match first {
+        First::SignedIn(result) => result,
+        First::Answer(Ok(response)) => match response.action {
+            ElicitationAction::Accept(_) => signing_in.await,
+            _ => Err("the sign-in page was not opened".to_string()),
+        },
+        First::Answer(Err(error)) => {
+            tracing::warn!("sign-in: the editor could not show the page ({error})");
+            if !sign_in::open_browser(&url) {
+                tracing::warn!("sign-in: no browser could be launched");
+            }
+            signing_in.await
+        }
+    };
+    if result.is_ok() {
+        if let Err(error) =
+            connection.send_notification(CompleteElicitationNotification::new(elicitation_id))
+        {
+            tracing::debug!("sign-in: could not tell the editor it finished ({error})");
+        }
+    }
+    result
+}
 
 /// The `smb login` session as the agent's sign-in.
 struct SmbCloudAuth {
@@ -183,17 +335,16 @@ impl AuthProvider for SmbCloudAuth {
     }
 
     fn llm_config(&self) -> Option<LlmConfig> {
-        inference_config(self.environment)
+        smbcloud_config(self.environment)
     }
 
     async fn authenticate(&self, _ctx: AuthCtx<'_>) -> acp::Result<()> {
-        let signed_in = uses_own_key() || matches!(is_logged_in(self.environment).await, Ok(true));
-        if signed_in && self.llm_config().is_some() {
+        if matches!(is_logged_in(self.environment).await, Ok(true)) && self.llm_config().is_some() {
             return Ok(());
         }
         Err(acp::Error::new(
             ErrorCode::AuthRequired.into(),
-            NOT_SIGNED_IN,
+            not_signed_in(),
         ))
     }
 
@@ -224,13 +375,14 @@ impl Profile for SmbAgent {
     }
 
     fn auth(&self) -> Option<Arc<dyn AuthProvider>> {
-        // With a key of their own, the user gets `ed-acp`'s terminal `--setup` method instead.
-        if uses_own_key() {
-            return None;
+        match credentials() {
+            Credentials::SignIn => Some(Arc::new(OndeSignIn)),
+            Credentials::SmbCloud => Some(Arc::new(SmbCloudAuth {
+                environment: self.environment,
+            })),
+            // A key set up by whoever started the process: `ed-acp`'s terminal `--setup`.
+            Credentials::Environment => None,
         }
-        Some(Arc::new(SmbCloudAuth {
-            environment: self.environment,
-        }))
     }
 
     fn builtin_mcp_servers(&self) -> Vec<&'static SharedServer> {
@@ -257,9 +409,10 @@ fn has_smbcloud_tools(mcp: &McpToolset) -> bool {
     mcp.has_tool(SMBCLOUD, "me")
 }
 
-const SETUP_REPLY: &str = "Run `smb login` in a terminal to use smbCloud inference with your \
-    account. To use your own key instead, run `smb agent --setup` and start the agent again, or set \
-    `SMB_AGENT_PROVIDER` and that provider's key in the agent's environment.";
+const SETUP_REPLY: &str = "Sign in with Onde Inference from your editor's sign-in prompt, or run \
+    `smb agent --login` in a terminal; both open your browser. To paste a key or use an OpenAI API \
+    compatible endpoint, run `smb agent --setup`. `smb login` signs in to your smbCloud account, \
+    which the smbCloud tools use.";
 
 fn models_reply(models: &[String], current: &str) -> String {
     let list = models
@@ -342,13 +495,12 @@ pub async fn serve_acp(environment: Environment, yolo: bool) -> Result<()> {
 /// The terminal UI, which launches this executable with `--acp` as its agent.
 pub async fn run_tui(environment: Environment, yolo: bool) -> Result<()> {
     let Some(config) = inference_config(environment) else {
-        eprintln!("{NOT_SIGNED_IN}");
+        eprintln!("{}", not_signed_in());
         return Ok(());
     };
-    let provider = if uses_own_key() {
-        config.provider.name()
-    } else {
-        INFO.display_name
+    let provider = match credentials() {
+        Credentials::SmbCloud => INFO.display_name,
+        Credentials::SignIn | Credentials::Environment => config.provider.name(),
     };
     // `--environment` belongs to the top-level command, so it goes before `agent`.
     let mut args = vec![
@@ -376,9 +528,36 @@ pub async fn setup() -> Result<()> {
     ed_acp::cli::setup(&INFO).await
 }
 
+/// Sign in with Onde Inference in the browser, from a terminal. The URL is printed as well as
+/// opened, for machines where the browser is somewhere else.
+pub async fn login() -> Result<()> {
+    let flow = sign_in::begin().map_err(anyhow::Error::msg)?;
+    let url = flow.authorize_url().to_string();
+    println!("Opening your browser to sign in to Onde Inference.");
+    println!("If it doesn't open, visit:\n\n  {url}\n");
+    if !sign_in::open_browser(&url) {
+        println!("(No browser could be launched from here.)");
+    }
+    println!("Waiting for you to connect an app…");
+    let grant = sign_in::complete_loopback(flow, store_grant)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    println!("Connected {}. The agent is ready.", grant.describe());
+    if credentials() != Credentials::SignIn {
+        println!(
+            "SMB_AGENT_PROVIDER is set in this shell, so the agent started from it will not use \
+             this sign-in until you unset it."
+        );
+    }
+    Ok(())
+}
+
 /// Print the models a session could use.
 pub async fn list_models(environment: Environment) -> Result<()> {
-    if uses_own_key() {
+    if credentials() != Credentials::SmbCloud {
+        if stored_config().is_none() {
+            bail!(not_signed_in());
+        }
         return ed_acp::cli::list_models(&INFO).await;
     }
     let Some(LlmConfig {
@@ -387,7 +566,7 @@ pub async fn list_models(environment: Environment) -> Result<()> {
         ..
     }) = smbcloud_config(environment)
     else {
-        bail!(NOT_SIGNED_IN);
+        bail!(not_signed_in());
     };
     // Not `LlmClient::models`: it retries a refused list without the token, which turns "your
     // account does not have smbCloud inference" into "not signed in".
@@ -483,12 +662,36 @@ mod tests {
     }
 
     #[test]
-    fn only_a_chosen_provider_means_an_own_key() {
-        let chosen = |content| sets_variable(content, "SMB_AGENT_PROVIDER");
+    fn the_environment_decides_where_credentials_come_from() {
+        for unset in [None, Some(""), Some("  ")] {
+            assert_eq!(credentials_for(unset), Credentials::SignIn, "{unset:?}");
+        }
+        for own in ["onde", "openai", "local"] {
+            assert_eq!(
+                credentials_for(Some(own)),
+                Credentials::Environment,
+                "{own}"
+            );
+        }
+        for account in ["smbcloud", " SMBCloud "] {
+            assert_eq!(credentials_for(Some(account)), Credentials::SmbCloud);
+        }
+    }
 
-        assert!(chosen("ONDE_API_KEY=a:b\nexport SMB_AGENT_PROVIDER=onde\n"));
-        assert!(!chosen("ONDE_API_KEY=a:b\n"));
-        assert!(!chosen("# SMB_AGENT_PROVIDER=onde\nSMB_AGENT_PROVIDER=\n"));
+    #[test]
+    fn the_sign_in_is_a_browser_method_every_editor_can_start() {
+        let method = OndeSignIn.method();
+        assert_eq!(&*method.id().0, ONDE_METHOD);
+        assert!(matches!(method, AuthMethod::Agent(_)));
+    }
+
+    #[test]
+    fn a_failed_sign_in_says_how_to_retry() {
+        let error = auth_error("timed out waiting for the browser");
+        assert!(error
+            .message
+            .starts_with("Timed out waiting for the browser."));
+        assert!(error.message.contains("smb agent --login"));
     }
 
     #[test]

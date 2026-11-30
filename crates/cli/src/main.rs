@@ -177,6 +177,8 @@ async fn main() {
 async fn run_agent(environment: Environment, args: AgentArgs) -> Result<()> {
     if args.setup {
         agent::setup().await
+    } else if args.login {
+        agent::login().await
     } else if args.list_models {
         agent::list_models(environment).await
     } else if args.acp {

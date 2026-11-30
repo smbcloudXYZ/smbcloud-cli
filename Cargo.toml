@@ -20,6 +20,7 @@ ed-acp-testkit = "1.5"
 ed-acp-tui = "1.5"
 ed-mcp = "1.5"
 
+getrandom = "0.3"
 git2 = "0.20.1"
 home = "0.5.4"
 ignore = "0.4"
