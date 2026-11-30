@@ -1,7 +1,7 @@
 //! The smbCloud agent: an [`ed_acp::Profile`] served over the Agent Client Protocol.
 //!
-//! `smb --acp` speaks ACP over stdio for an editor and `smb agent` opens a terminal UI on top
-//! of it. Inference is hosted only: Onde Inference, or an OpenAI API compatible endpoint. The
+//! `smb agent --acp` speaks ACP over stdio for an editor and `smb agent` opens a terminal UI on
+//! top of it. Inference is hosted only: Onde Inference, or an OpenAI API compatible endpoint. The
 //! smbCloud tools are the ones `smb --mcp` serves, run as a built-in MCP server.
 
 use {
@@ -109,7 +109,8 @@ fn has_smbcloud_tools(mcp: &McpToolset) -> bool {
     mcp.has_tool(SMBCLOUD, "me")
 }
 
-const SETUP_REPLY: &str = "Run `smb --setup` in a terminal to choose a provider and store its \
+const SETUP_REPLY: &str =
+    "Run `smb agent --setup` in a terminal to choose a provider and store its \
     API key. You can also set `ONDE_API_KEY`, or `OPENAI_BASE_URL`, `OPENAI_API_KEY` and \
     `OPENAI_MODEL`, in the agent's environment. This is separate from `smb login`, which signs \
     in to your smbCloud account.";
@@ -197,14 +198,16 @@ pub async fn run_tui(environment: Environment, yolo: bool) -> Result<()> {
     let config = LlmConfig::from_env(&INFO.env);
     if config.api_key.is_none() {
         eprintln!(
-            "No API key configured. Run `smb --setup`, or set ONDE_API_KEY (or OPENAI_API_KEY)."
+            "No API key configured. Run `smb agent --setup`, or set ONDE_API_KEY (or OPENAI_API_KEY)."
         );
         return Ok(());
     }
+    // `--environment` belongs to the top-level command, so it goes before `agent`.
     let mut args = vec![
-        "--acp".to_string(),
         "--environment".to_string(),
         environment.to_string(),
+        "agent".to_string(),
+        "--acp".to_string(),
     ];
     if yolo || ed_acp::cli::env_flag(&INFO.env.var("YOLO")) {
         args.push("--yolo".to_string());

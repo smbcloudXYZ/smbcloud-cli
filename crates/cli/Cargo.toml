@@ -21,10 +21,15 @@ readme = "README.md"
 name = "smb"
 path = "src/main.rs"
 
-# The MCP server the ACP conformance suite connects to. Release builds never include it.
+# Test-only binaries for the ACP conformance suite. Release builds never include them.
 [[bin]]
 name = "smb-acp-mcp-stub"
 path = "src/bin/smb_acp_mcp_stub.rs"
+required-features = ["acp-conformance"]
+
+[[bin]]
+name = "smb-acp-test-agent"
+path = "src/bin/smb_acp_test_agent.rs"
 required-features = ["acp-conformance"]
 
 [features]

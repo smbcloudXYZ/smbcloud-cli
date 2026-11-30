@@ -1,6 +1,6 @@
 use {
     crate::{account, cloud_auth, flags, gresiq, mail, project, run, tenant},
-    clap::{Parser, Subcommand, ValueEnum},
+    clap::{Args, Parser, Subcommand, ValueEnum},
     smbcloud_network::environment::Environment,
     spinners::Spinner,
     std::path::PathBuf,
@@ -62,24 +62,6 @@ pub struct Cli {
         requires = "mcp"
     )]
     pub mcp_scope: McpScope,
-
-    /// Run as an ACP (Agent Client Protocol) agent over stdio, for editors.
-    /// The subcommand is ignored.
-    #[arg(long, conflicts_with_all = ["mcp", "tui"])]
-    pub acp: bool,
-
-    /// Choose the agent's model provider and store its API key.
-    #[arg(long, hide = true, conflicts_with = "mcp")]
-    pub setup: bool,
-
-    /// List the models the agent's provider serves.
-    #[arg(long, hide = true, conflicts_with = "mcp")]
-    pub list_models: bool,
-
-    /// With --acp, run the agent's file changes, commands and smbCloud changes
-    /// without asking.
-    #[arg(long, hide = true, requires = "acp")]
-    pub yolo: bool,
 
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -156,12 +138,8 @@ pub enum Commands {
         #[clap(subcommand)]
         command: cloud_auth::cli::Commands,
     },
-    #[clap(about = "Chat with the smbCloud agent in your terminal.")]
-    Agent {
-        /// Run file changes, commands and smbCloud changes without asking.
-        #[arg(long)]
-        yolo: bool,
-    },
+    #[clap(about = "Chat with the smbCloud agent, or serve it to an editor with --acp.")]
+    Agent(AgentArgs),
     #[clap(about = "Run and control XCRS ControlKit on Apple devices.")]
     ControlKit {
         #[clap(subcommand)]
@@ -172,6 +150,43 @@ pub enum Commands {
         display_order = 4
     )]
     Migrate {},
+}
+
+/// `smb agent`. With no flags it opens the terminal UI.
+#[derive(Args, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AgentArgs {
+    /// Speak ACP (Agent Client Protocol) over stdio, for editors.
+    #[arg(long)]
+    pub acp: bool,
+
+    /// Choose the model provider and store its API key. Takes precedence over
+    /// --acp, because an ACP client signs in by adding --setup to the agent's
+    /// own arguments.
+    #[arg(long)]
+    pub setup: bool,
+
+    /// List the models the configured provider serves.
+    #[arg(long, conflicts_with = "setup")]
+    pub list_models: bool,
+
+    /// Run file changes, commands and smbCloud changes without asking.
+    #[arg(long)]
+    pub yolo: bool,
+}
+
+impl Cli {
+    /// The `smb agent` arguments, when that is the command. The agent has its own
+    /// interface, so it refuses the global --mcp and --tui. clap cannot express a
+    /// conflict between a global flag and a subcommand's flag.
+    pub fn agent_args(&self) -> Result<Option<AgentArgs>, &'static str> {
+        match self.command {
+            Some(Commands::Agent(_)) if self.mcp || self.tui => {
+                Err("`smb agent` cannot be combined with --mcp or --tui.")
+            }
+            Some(Commands::Agent(args)) => Ok(Some(args)),
+            _ => Ok(None),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -193,28 +208,44 @@ mod tests {
         assert_eq!(cli.mcp_scope, McpScope::Automation);
     }
 
-    #[test]
-    fn acp_runs_without_a_subcommand() {
-        let cli = Cli::try_parse_from(["smb", "--acp", "--yolo"]).expect("ACP should parse");
-
-        assert!(cli.acp && cli.yolo);
-        assert!(cli.command.is_none());
+    fn agent_args(arguments: &[&str]) -> Option<AgentArgs> {
+        Cli::try_parse_from(arguments).ok()?.agent_args().ok()?
     }
 
     #[test]
-    fn acp_rejects_the_other_interfaces() {
-        assert!(Cli::try_parse_from(["smb", "--acp", "--mcp"]).is_err());
-        assert!(Cli::try_parse_from(["smb", "--acp", "--tui"]).is_err());
+    fn acp_lives_under_the_agent_subcommand() {
+        let args = agent_args(&["smb", "agent", "--acp", "--yolo"]).expect("agent ACP");
+
+        assert!(args.acp && args.yolo);
+        assert!(Cli::try_parse_from(["smb", "--acp"]).is_err());
+        assert!(Cli::try_parse_from(["smb", "--setup"]).is_err());
     }
 
-    // An ACP client runs terminal auth by adding `--setup` to the agent's
-    // arguments, which may already include `--acp`.
+    #[test]
+    fn bare_agent_opens_the_terminal_ui() {
+        assert_eq!(agent_args(&["smb", "agent"]), Some(AgentArgs::default()));
+    }
+
+    #[test]
+    fn agent_acp_rejects_the_other_interfaces() {
+        for arguments in [
+            &["smb", "agent", "--acp", "--mcp"][..],
+            &["smb", "--tui", "agent", "--acp"][..],
+        ] {
+            let cli = Cli::try_parse_from(arguments).expect("the flags parse");
+            assert!(cli.agent_args().is_err());
+        }
+    }
+
+    // An ACP client runs terminal auth by appending `--setup` to the agent's
+    // own arguments, so `smb agent --acp` becomes `smb agent --acp --setup`.
     #[test]
     fn setup_parses_alone_and_after_acp() {
-        for arguments in [&["smb", "--setup"][..], &["smb", "--acp", "--setup"][..]] {
-            let cli = Cli::try_parse_from(arguments).expect("setup should parse");
-
-            assert!(cli.setup);
+        for arguments in [
+            &["smb", "agent", "--setup"][..],
+            &["smb", "agent", "--acp", "--setup"][..],
+        ] {
+            assert!(agent_args(arguments).expect("setup should parse").setup);
         }
     }
 

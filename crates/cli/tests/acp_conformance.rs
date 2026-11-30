@@ -1,4 +1,4 @@
-//! The ACP v1 conformance suite from `ed-acp-testkit`, run against the real `smb --acp`, plus
+//! The ACP v1 conformance suite from `ed-acp-testkit`, run against the real `smb agent --acp`, plus
 //! the checks for smb's own built-in smbCloud tools.
 //!
 //! Needs the feature that builds the test MCP server:
@@ -18,7 +18,8 @@ const SMBCLOUD_SWITCH: &str = "SMB_AGENT_MCP_SMBCLOUD";
 
 fn target() -> Target {
     Target {
-        bin: env!("CARGO_BIN_EXE_smb").into(),
+        // The testkit launches `<bin> --acp`; this wrapper turns that into `smb agent --acp`.
+        bin: env!("CARGO_BIN_EXE_smb-acp-test-agent").into(),
         name: "smb",
         env_prefix: "SMB_AGENT",
         mcp_stub: env!("CARGO_BIN_EXE_smb-acp-mcp-stub").into(),
