@@ -178,7 +178,7 @@ async fn run_agent(environment: Environment, args: AgentArgs) -> Result<()> {
     if args.setup {
         agent::setup().await
     } else if args.list_models {
-        agent::list_models().await
+        agent::list_models(environment).await
     } else if args.acp {
         smbcloud_cli::ci::set_ci(true);
         agent::serve_acp(environment, args.yolo).await
