@@ -5,7 +5,7 @@ use {
     smbcloud_cli::{
         account::{login::process_login, logout::process_logout, me::process_me, process_account},
         agent, clear_smb_token,
-        cli::{Cli, CommandResult, Commands},
+        cli::{AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         deploy::{
@@ -102,12 +102,19 @@ async fn main() {
     };
     smbcloud_cli::interface::set_interface(interface);
 
-    if cli.acp
-        || cli.setup
-        || cli.list_models
-        || matches!(cli.command, Some(Commands::Agent { .. }))
-    {
-        match run_agent(cli).await {
+    let agent_args = match cli.agent_args() {
+        Ok(agent_args) => agent_args,
+        Err(message) => {
+            eprintln!(
+                "{} {}",
+                style("✘".to_string()).for_stderr().red(),
+                style(message).red()
+            );
+            std::process::exit(1);
+        }
+    };
+    if let Some(args) = agent_args {
+        match run_agent(cli.environment, args).await {
             Ok(()) => std::process::exit(0),
             Err(e) => {
                 eprintln!(
@@ -167,17 +174,16 @@ async fn main() {
 ///
 /// `setup_logging` is skipped on purpose. The agent starts `smb --mcp` as a child,
 /// which truncates the shared log file, so the agent logs to stderr instead.
-async fn run_agent(cli: Cli) -> Result<()> {
-    if cli.setup {
+async fn run_agent(environment: Environment, args: AgentArgs) -> Result<()> {
+    if args.setup {
         agent::setup().await
-    } else if cli.list_models {
+    } else if args.list_models {
         agent::list_models().await
-    } else if cli.acp {
+    } else if args.acp {
         smbcloud_cli::ci::set_ci(true);
-        agent::serve_acp(cli.environment, cli.yolo).await
+        agent::serve_acp(environment, args.yolo).await
     } else {
-        let yolo = matches!(cli.command, Some(Commands::Agent { yolo: true }));
-        agent::run_tui(cli.environment, yolo).await
+        agent::run_tui(environment, args.yolo).await
     }
 }
 
@@ -252,7 +258,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Tenant { command }) => process_tenant(cli.environment, command).await,
         Some(Commands::ControlKit { command }) => process_controlkit(command).await,
         Some(Commands::Migrate {}) => process_migrate(cli.environment).await,
-        Some(Commands::Agent { .. }) => unreachable!("handled in main: the agent has no spinner"),
+        Some(Commands::Agent(_)) => unreachable!("handled in main: the agent has no spinner"),
         None => unreachable!("handled above: bare invocation prints help and exits"),
     }
 }

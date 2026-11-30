@@ -84,17 +84,17 @@ deployment or list your Mail inboxes. The model is hosted, either by Onde Infere
 OpenAI API compatible endpoint that you choose.
 
 ```sh
-smb login      # your smbCloud account, used by the smbCloud tools
-smb --setup    # the model provider and its API key
-smb agent      # chat in the terminal
+smb login            # your smbCloud account, used by the smbCloud tools
+smb agent --setup    # the model provider and its API key
+smb agent            # chat in the terminal
 ```
 
-To use it from an editor, point the editor at `smb --acp`. In Zed's settings:
+To use it from an editor, point the editor at `smb agent --acp`. In Zed's settings:
 
 ```json
 {
   "agent_servers": {
-    "smb": { "type": "custom", "command": "smb", "args": ["--acp"] }
+    "smb": { "type": "custom", "command": "smb", "args": ["agent", "--acp"] }
   }
 }
 ```
