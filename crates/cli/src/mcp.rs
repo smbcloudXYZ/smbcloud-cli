@@ -660,6 +660,11 @@ struct FrontendAppNewArgs {
     /// Runner for the app. Defaults to `node_js`.
     #[serde(default)]
     runner: Option<McpRunner>,
+    /// The deploy repo this app belongs to. Pass it for every app after the
+    /// first in a monorepo; without it the API creates a separate single-app
+    /// repo named after the app.
+    #[serde(default)]
+    deploy_repo_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1805,7 +1810,9 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Create a frontend app (a deployable app) under a project. For monorepo \
-                       apps pass `source_path`. Returns the created app as JSON."
+                       apps pass `source_path` and the repo's `deploy_repo_id`; without a \
+                       `deploy_repo_id` the app gets a new single-app repo of its own. Returns \
+                       the created app as JSON."
     )]
     async fn frontend_app_new(
         &self,
@@ -1825,7 +1832,7 @@ impl SmbMcpServer {
                 deployment_method: crate::project::crud_create::deployment_method_for(runner),
                 repository: None,
                 description: None,
-                deploy_repo_id: None,
+                deploy_repo_id: args.deploy_repo_id,
                 source_path: args.source_path,
             },
         )
@@ -2367,6 +2374,22 @@ mod tests {
 
         assert!(check_init_target(&cwd, false).is_err());
         assert!(check_init_target(&cwd, true).is_ok());
+    }
+
+    #[test]
+    fn frontend_app_new_args_carry_the_deploy_repo_id() {
+        let with_repo: FrontendAppNewArgs = serde_json::from_value(serde_json::json!({
+            "project_id": 1,
+            "name": "site",
+            "deploy_repo_id": 49
+        }))
+        .expect("args with a repo");
+        assert_eq!(with_repo.deploy_repo_id, Some(49));
+
+        let without: FrontendAppNewArgs =
+            serde_json::from_value(serde_json::json!({ "project_id": 1, "name": "site" }))
+                .expect("args without a repo");
+        assert_eq!(without.deploy_repo_id, None);
     }
 
     #[test]
