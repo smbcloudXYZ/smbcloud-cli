@@ -116,6 +116,12 @@ fn smbcloud_inference_url(environment: Environment, override_url: Option<&str>) 
             matches!(url.scheme(), "http" | "https")
                 && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
         });
+    if override_url.is_some() && local.is_none() {
+        tracing::warn!(
+            "ignoring {}: it is only used in the dev environment, for a host on this machine",
+            INFO.env.var("CLOUD_URL")
+        );
+    }
     match local {
         Some(url) => url.as_str().trim_end_matches('/').to_string(),
         None => format!(
@@ -375,29 +381,57 @@ pub async fn list_models(environment: Environment) -> Result<()> {
     if uses_own_key() {
         return ed_acp::cli::list_models(&INFO).await;
     }
-    let Some(config) = smbcloud_config(environment) else {
+    let Some(LlmConfig {
+        base_url,
+        api_key: Some(token),
+        ..
+    }) = smbcloud_config(environment)
+    else {
         bail!(NOT_SIGNED_IN);
     };
     // Not `LlmClient::models`: it retries a refused list without the token, which turns "your
     // account does not have smbCloud inference" into "not signed in".
     let response = reqwest::Client::new()
-        .get(format!("{}/models", config.base_url))
-        .bearer_auth(config.api_key.unwrap_or_default())
+        .get(format!("{base_url}/models"))
+        .bearer_auth(token)
         .send()
         .await
         .context("could not reach smbCloud")?;
     let status = response.status();
-    let body: serde_json::Value = response.json().await.unwrap_or_default();
-    if !status.is_success() {
-        let message = body["error"]["message"].as_str().unwrap_or(NOT_SIGNED_IN);
-        bail!("{message}");
-    }
-    for model in body["data"].as_array().into_iter().flatten() {
-        if let Some(id) = model["id"].as_str() {
-            println!("{id}");
-        }
+    let body = response
+        .text()
+        .await
+        .context("could not read smbCloud's answer")?;
+    let models = model_ids(status, &body)?;
+    for id in models {
+        println!("{id}");
     }
     Ok(())
+}
+
+/// The ids in a `GET /models` answer, or what to tell the user. A refusal carries the service's
+/// own message; anything else unexpected says what arrived rather than guessing at a cause.
+fn model_ids(status: reqwest::StatusCode, body: &str) -> Result<Vec<String>> {
+    let parsed: Option<serde_json::Value> = serde_json::from_str(body).ok();
+    if !status.is_success() {
+        match parsed
+            .as_ref()
+            .and_then(|body| body["error"]["message"].as_str())
+        {
+            Some(message) => bail!("{message}"),
+            None => bail!("smbCloud answered {status}."),
+        }
+    }
+    parsed
+        .as_ref()
+        .and_then(|body| body["data"].as_array())
+        .map(|models| {
+            models
+                .iter()
+                .filter_map(|model| model["id"].as_str().map(String::from))
+                .collect()
+        })
+        .context("smbCloud answered with something that is not a model list")
 }
 
 #[cfg(test)]
@@ -455,6 +489,30 @@ mod tests {
         assert!(chosen("ONDE_API_KEY=a:b\nexport SMB_AGENT_PROVIDER=onde\n"));
         assert!(!chosen("ONDE_API_KEY=a:b\n"));
         assert!(!chosen("# SMB_AGENT_PROVIDER=onde\nSMB_AGENT_PROVIDER=\n"));
+    }
+
+    #[test]
+    fn the_model_list_reports_what_went_wrong() {
+        use reqwest::StatusCode;
+        let ids = |status: u16, body: &str| {
+            model_ids(StatusCode::from_u16(status).unwrap(), body).map_err(|e| e.to_string())
+        };
+
+        assert_eq!(
+            ids(200, r#"{"data":[{"id":"onde-fast"},{"id":"onde-pro"}]}"#),
+            Ok(vec!["onde-fast".to_string(), "onde-pro".to_string()])
+        );
+        assert_eq!(
+            ids(403, r#"{"error":{"message":"switched off"}}"#),
+            Err("switched off".to_string())
+        );
+        assert_eq!(
+            ids(502, "<html>bad gateway</html>"),
+            Err("smbCloud answered 502 Bad Gateway.".to_string())
+        );
+        for unusable in ["", "[]", r#"{"data":{}}"#, "<html>"] {
+            assert!(ids(200, unusable).is_err(), "{unusable:?}");
+        }
     }
 
     #[test]
