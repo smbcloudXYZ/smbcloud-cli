@@ -1,20 +1,28 @@
 //! The smbCloud agent: an [`ed_acp::Profile`] served over the Agent Client Protocol.
 //!
 //! `smb agent --acp` speaks ACP over stdio for an editor and `smb agent` opens a terminal UI on
-//! top of it. Inference is hosted only: Onde Inference, or an OpenAI API compatible endpoint. The
-//! smbCloud tools are the ones `smb --mcp` serves, run as a built-in MCP server.
+//! top of it. Inference is hosted only: smbCloud's own, used with the `smb login` session, or the
+//! user's own key to Onde Inference or an OpenAI API compatible endpoint. The smbCloud tools are
+//! the ones `smb --mcp` serves, run as a built-in MCP server.
 
 use {
-    anyhow::{Context, Result},
+    crate::token::{
+        clear_smb_token::clear_smb_token, get_smb_token::get_smb_token, is_logged_in::is_logged_in,
+    },
+    anyhow::{bail, Context, Result},
     async_trait::async_trait,
     ed_acp::{
-        agent_client_protocol::schema::v1::AvailableCommand,
+        agent_client_protocol::{
+            self as acp,
+            schema::v1::{AuthMethod, AuthMethodAgent, AvailableCommand, ErrorCode},
+        },
         ed_mcp::{switched_off, McpToolset, ServerSpec, SharedServer},
-        llm, AgentInfo, CommandCtx, LlmConfig, LlmEnv, Profile, PromptCtx, ServeOptions,
-        SessionCtx, Toolset, WorkspaceTools,
+        llm, AgentInfo, AuthCtx, AuthProvider, CommandCtx, LlmConfig, LlmEnv, Profile, PromptCtx,
+        Provider, ServeOptions, SessionCtx, Toolset, WorkspaceTools,
     },
     ed_acp_tui::TuiConfig,
-    smbcloud_network::environment::Environment,
+    reqwest::Url,
+    smbcloud_network::{environment::Environment, network::bearer_value},
     std::{
         path::{Path, PathBuf},
         sync::{Arc, OnceLock},
@@ -69,7 +77,131 @@ fn mcp_server_spec(executable: PathBuf, environment: Environment) -> ServerSpec 
     )
 }
 
-struct SmbAgent;
+/// Model a session on smbCloud inference starts with.
+const SMBCLOUD_DEFAULT_MODEL: &str = "onde-balanced";
+
+/// Whether the user chose a provider of their own: `SMB_AGENT_PROVIDER`, in the environment or
+/// in the file `smb agent --setup` writes. A key alone is not a choice, so an `ONDE_API_KEY`
+/// exported for another tool does not take over from the smbCloud session.
+fn uses_own_key() -> bool {
+    let name = INFO.env.var("PROVIDER");
+    if std::env::var(&name).is_ok_and(|value| !value.trim().is_empty()) {
+        return true;
+    }
+    INFO.env
+        .config_file_candidates()
+        .iter()
+        .find_map(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|content| sets_variable(&content, &name))
+}
+
+/// Whether an `env` file gives `name` a value.
+fn sets_variable(content: &str, name: &str) -> bool {
+    content.lines().any(|line| {
+        let line = line.trim();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        line.split_once('=')
+            .is_some_and(|(key, value)| key.trim() == name && !value.trim().is_empty())
+    })
+}
+
+/// Where smbCloud serves inference. The account token is sent here, so the host comes from the
+/// environment alone. Only in development may `override_url` name another one, and only on this
+/// machine.
+fn smbcloud_inference_url(environment: Environment, override_url: Option<&str>) -> String {
+    let local = override_url
+        .filter(|_| matches!(environment, Environment::Dev))
+        .and_then(|url| Url::parse(url).ok())
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        });
+    match local {
+        Some(url) => url.as_str().trim_end_matches('/').to_string(),
+        None => format!(
+            "{}://{}/v1/agent",
+            environment.api_protocol(),
+            environment.api_host()
+        ),
+    }
+}
+
+/// The token itself, from the stored `Authorization` value.
+fn bare_token(stored: &str) -> Option<String> {
+    let value = bearer_value(stored);
+    let token = value.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty() && !token.eq_ignore_ascii_case("bearer")).then(|| token.to_string())
+}
+
+/// smbCloud inference with the signed-in account.
+fn smbcloud_config(environment: Environment) -> Option<LlmConfig> {
+    let token = bare_token(&get_smb_token(environment).ok()?)?;
+    let cloud_url = std::env::var(INFO.env.var("CLOUD_URL")).ok();
+    let model = std::env::var(INFO.env.var("MODEL"))
+        .ok()
+        .filter(|model| !model.trim().is_empty())
+        .unwrap_or_else(|| SMBCLOUD_DEFAULT_MODEL.to_string());
+    Some(LlmConfig {
+        // The wire protocol, not the vendor.
+        provider: Provider::OpenAi,
+        base_url: smbcloud_inference_url(environment, cloud_url.as_deref()),
+        api_key: Some(token),
+        model,
+    })
+}
+
+/// What a session would use: the user's own key when they chose one, else the smbCloud session.
+fn inference_config(environment: Environment) -> Option<LlmConfig> {
+    if uses_own_key() {
+        Some(LlmConfig::from_env(&INFO.env)).filter(|config| config.api_key.is_some())
+    } else {
+        smbcloud_config(environment)
+    }
+}
+
+const NOT_SIGNED_IN: &str = "Not signed in. Run `smb login` in a terminal to use smbCloud \
+    inference, or `smb agent --setup` to use your own key.";
+
+/// The `smb login` session as the agent's sign-in.
+struct SmbCloudAuth {
+    environment: Environment,
+}
+
+#[async_trait]
+impl AuthProvider for SmbCloudAuth {
+    fn method(&self) -> AuthMethod {
+        AuthMethod::Agent(
+            AuthMethodAgent::new(SMBCLOUD, "smbCloud")
+                .description("Uses your `smb login` session. Run `smb login` in a terminal first."),
+        )
+    }
+
+    fn llm_config(&self) -> Option<LlmConfig> {
+        inference_config(self.environment)
+    }
+
+    async fn authenticate(&self, _ctx: AuthCtx<'_>) -> acp::Result<()> {
+        let signed_in = uses_own_key() || matches!(is_logged_in(self.environment).await, Ok(true));
+        if signed_in && self.llm_config().is_some() {
+            return Ok(());
+        }
+        Err(acp::Error::new(
+            ErrorCode::AuthRequired.into(),
+            NOT_SIGNED_IN,
+        ))
+    }
+
+    async fn logout(&self) -> Result<()> {
+        if get_smb_token(self.environment).is_ok() {
+            clear_smb_token(self.environment)?;
+        }
+        Ok(())
+    }
+}
+
+struct SmbAgent {
+    environment: Environment,
+}
 
 #[async_trait]
 impl Profile for SmbAgent {
@@ -83,6 +215,16 @@ impl Profile for SmbAgent {
 
     fn toolsets(&self) -> Vec<Arc<dyn Toolset>> {
         vec![Arc::new(WorkspaceTools)]
+    }
+
+    fn auth(&self) -> Option<Arc<dyn AuthProvider>> {
+        // With a key of their own, the user gets `ed-acp`'s terminal `--setup` method instead.
+        if uses_own_key() {
+            return None;
+        }
+        Some(Arc::new(SmbCloudAuth {
+            environment: self.environment,
+        }))
     }
 
     fn builtin_mcp_servers(&self) -> Vec<&'static SharedServer> {
@@ -109,11 +251,9 @@ fn has_smbcloud_tools(mcp: &McpToolset) -> bool {
     mcp.has_tool(SMBCLOUD, "me")
 }
 
-const SETUP_REPLY: &str =
-    "Run `smb agent --setup` in a terminal to choose a provider and store its \
-    API key. You can also set `ONDE_API_KEY`, or `OPENAI_BASE_URL`, `OPENAI_API_KEY` and \
-    `OPENAI_MODEL`, in the agent's environment. This is separate from `smb login`, which signs \
-    in to your smbCloud account.";
+const SETUP_REPLY: &str = "Run `smb login` in a terminal to use smbCloud inference with your \
+    account. To use your own key instead, run `smb agent --setup` and start the agent again, or set \
+    `SMB_AGENT_PROVIDER` and that provider's key in the agent's environment.";
 
 fn models_reply(models: &[String], current: &str) -> String {
     let list = models
@@ -188,20 +328,22 @@ pub async fn serve_acp(environment: Environment, yolo: bool) -> Result<()> {
     ed_acp::cli::init_logging();
     let mut options = ServeOptions::from_env(&INFO);
     options.yolo |= yolo;
-    ed_acp::serve_stdio(Arc::new(SmbAgent), options)
+    ed_acp::serve_stdio(Arc::new(SmbAgent { environment }), options)
         .await
         .context("the ACP server stopped")
 }
 
 /// The terminal UI, which launches this executable with `--acp` as its agent.
 pub async fn run_tui(environment: Environment, yolo: bool) -> Result<()> {
-    let config = LlmConfig::from_env(&INFO.env);
-    if config.api_key.is_none() {
-        eprintln!(
-            "No API key configured. Run `smb agent --setup`, or set ONDE_API_KEY (or OPENAI_API_KEY)."
-        );
+    let Some(config) = inference_config(environment) else {
+        eprintln!("{NOT_SIGNED_IN}");
         return Ok(());
-    }
+    };
+    let provider = if uses_own_key() {
+        config.provider.name()
+    } else {
+        INFO.display_name
+    };
     // `--environment` belongs to the top-level command, so it goes before `agent`.
     let mut args = vec![
         "--environment".to_string(),
@@ -217,7 +359,7 @@ pub async fn run_tui(environment: Environment, yolo: bool) -> Result<()> {
         agent: std::env::current_exe().context("cannot locate this executable")?,
         args,
         env: vec![(INFO.env.var("SURFACE"), "tui".to_string())],
-        model_label: format!("{} · {}", config.provider.name(), config.model),
+        model_label: format!("{provider} · {}", config.model),
         extra_roots: Vec::new(),
     })
     .await
@@ -228,14 +370,92 @@ pub async fn setup() -> Result<()> {
     ed_acp::cli::setup(&INFO).await
 }
 
-/// Print the models the configured endpoint serves.
-pub async fn list_models() -> Result<()> {
-    ed_acp::cli::list_models(&INFO).await
+/// Print the models a session could use.
+pub async fn list_models(environment: Environment) -> Result<()> {
+    if uses_own_key() {
+        return ed_acp::cli::list_models(&INFO).await;
+    }
+    let Some(config) = smbcloud_config(environment) else {
+        bail!(NOT_SIGNED_IN);
+    };
+    // Not `LlmClient::models`: it retries a refused list without the token, which turns "your
+    // account does not have smbCloud inference" into "not signed in".
+    let response = reqwest::Client::new()
+        .get(format!("{}/models", config.base_url))
+        .bearer_auth(config.api_key.unwrap_or_default())
+        .send()
+        .await
+        .context("could not reach smbCloud")?;
+    let status = response.status();
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    if !status.is_success() {
+        let message = body["error"]["message"].as_str().unwrap_or(NOT_SIGNED_IN);
+        bail!("{message}");
+    }
+    for model in body["data"].as_array().into_iter().flatten() {
+        if let Some(id) = model["id"].as_str() {
+            println!("{id}");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use {super::*, ed_acp::ed_mcp::Transport};
+
+    #[test]
+    fn the_account_token_only_goes_to_smbcloud() {
+        for url in [
+            None,
+            Some("https://evil.example.com/v1"),
+            Some("http://127.0.0.1:8080/v1/agent"),
+        ] {
+            assert_eq!(
+                smbcloud_inference_url(Environment::Production, url),
+                "https://api.smbcloud.xyz/v1/agent"
+            );
+        }
+    }
+
+    #[test]
+    fn development_accepts_only_an_override_on_this_machine() {
+        let dev = |url| smbcloud_inference_url(Environment::Dev, Some(url));
+
+        assert_eq!(
+            dev("http://127.0.0.1:8080/v1/agent/"),
+            "http://127.0.0.1:8080/v1/agent"
+        );
+        for url in [
+            "https://evil.example.com/v1",
+            "http://localhost.example.com",
+            "http://localhost@evil.example.com",
+            "http://127.0.0.1.example.com",
+            "file://localhost/x",
+            "not a url",
+        ] {
+            assert_eq!(dev(url), "http://localhost:8088/v1/agent", "{url}");
+        }
+    }
+
+    #[test]
+    fn the_stored_token_is_reduced_to_the_bare_one() {
+        for stored in ["abc", "Bearer abc", "bearer abc\n", "  Bearer abc \n"] {
+            assert_eq!(bare_token(stored).as_deref(), Some("abc"), "{stored:?}");
+        }
+        for empty in ["", "\n", "Bearer "] {
+            assert_eq!(bare_token(empty), None, "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_chosen_provider_means_an_own_key() {
+        let chosen = |content| sets_variable(content, "SMB_AGENT_PROVIDER");
+
+        assert!(chosen("ONDE_API_KEY=a:b\nexport SMB_AGENT_PROVIDER=onde\n"));
+        assert!(!chosen("ONDE_API_KEY=a:b\n"));
+        assert!(!chosen("# SMB_AGENT_PROVIDER=onde\nSMB_AGENT_PROVIDER=\n"));
+    }
 
     #[test]
     fn prompt_lists_extra_roots_once() {

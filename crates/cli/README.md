@@ -80,14 +80,16 @@ smb --help
 
 `smb` is also an [Agent Client Protocol](https://agentclientprotocol.com) agent, built on
 [Ed](https://github.com/ondeinference/ed). Ask it to deploy an app, look into a failed
-deployment or list your Mail inboxes. The model is hosted, either by Onde Inference or by an
-OpenAI API compatible endpoint that you choose.
+deployment or list your Mail inboxes. The model is hosted: smbCloud inference, where your account
+has it, or your own key to Onde Inference or an OpenAI API compatible endpoint.
 
 ```sh
-smb login            # your smbCloud account, used by the smbCloud tools
-smb agent --setup    # the model provider and its API key
+smb login            # your smbCloud account, for the smbCloud tools and inference
 smb agent            # chat in the terminal
+smb agent --setup    # optional: use your own provider and key instead
 ```
+
+Your inference use and daily limit are on the account billing page in the console.
 
 To use it from an editor, point the editor at `smb agent --acp`. In Zed's settings:
 
@@ -106,9 +108,9 @@ secret. `smb agent --yolo` turns those prompts off.
 
 | Variable | Effect |
 |---|---|
-| `ONDE_API_KEY` | Onde Inference key (`app-id:app-secret`) |
+| `SMB_AGENT_PROVIDER` | `onde` or `openai` uses your own key. Unset uses smbCloud inference, even if a key below is set |
+| `ONDE_API_KEY` | Your own Onde Inference key (`app-id:app-secret`) |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | An OpenAI API compatible endpoint |
-| `SMB_AGENT_PROVIDER` | `onde` or `openai`, when both are configured |
 | `SMB_AGENT_MODEL` | The model to use |
 | `SMB_AGENT_YOLO` | `1` approves every action |
 | `SMB_AGENT_MCP_SMBCLOUD` | `off` runs without the smbCloud tools |
