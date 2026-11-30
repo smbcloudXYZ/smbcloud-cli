@@ -159,7 +159,11 @@ pub struct AgentArgs {
     #[arg(long)]
     pub acp: bool,
 
-    /// Choose the model provider and store its API key. Takes precedence over
+    /// Sign in with Onde Inference in your browser.
+    #[arg(long, conflicts_with_all = ["setup", "list_models"])]
+    pub login: bool,
+
+    /// Choose the model provider and paste its API key. Takes precedence over
     /// --acp, because an ACP client signs in by adding --setup to the agent's
     /// own arguments.
     #[arg(long)]
@@ -219,6 +223,21 @@ mod tests {
         assert!(args.acp && args.yolo);
         assert!(Cli::try_parse_from(["smb", "--acp"]).is_err());
         assert!(Cli::try_parse_from(["smb", "--setup"]).is_err());
+    }
+
+    #[test]
+    fn login_is_its_own_action() {
+        assert!(
+            agent_args(&["smb", "agent", "--login"])
+                .expect("login")
+                .login
+        );
+        for clash in [
+            &["smb", "agent", "--login", "--setup"][..],
+            &["smb", "agent", "--login", "--list-models"][..],
+        ] {
+            assert!(Cli::try_parse_from(clash).is_err(), "{clash:?}");
+        }
     }
 
     #[test]

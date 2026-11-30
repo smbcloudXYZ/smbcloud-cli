@@ -50,6 +50,7 @@ ed-acp = { workspace = true }
 ed-acp-tui = { workspace = true }
 ed-mcp = { workspace = true, features = ["test-server"], optional = true }
 
+getrandom = { workspace = true }
 git2 = { workspace = true }
 
 home = { workspace = true }
@@ -64,6 +65,7 @@ schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_repr = { workspace = true }
+sha2 = { workspace = true }
 smbcloud-auth = { workspace = true }
 smbcloud-deploy = { workspace = true }
 smbcloud-email-sdk = { workspace = true }

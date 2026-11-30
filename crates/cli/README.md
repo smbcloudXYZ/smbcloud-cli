@@ -80,16 +80,17 @@ smb --help
 
 `smb` is also an [Agent Client Protocol](https://agentclientprotocol.com) agent, built on
 [Ed](https://github.com/ondeinference/ed). Ask it to deploy an app, look into a failed
-deployment or list your Mail inboxes. The model is hosted: smbCloud inference, where your account
-has it, or your own key to Onde Inference or an OpenAI API compatible endpoint.
+deployment or list your Mail inboxes. The model is hosted by Onde Inference, or by an OpenAI API
+compatible endpoint you choose.
 
 ```sh
-smb login            # your smbCloud account, for the smbCloud tools and inference
+smb login            # your smbCloud account, for the smbCloud tools
+smb agent --login    # sign in with Onde Inference in your browser
 smb agent            # chat in the terminal
-smb agent --setup    # optional: use your own provider and key instead
 ```
 
-Your inference use and daily limit are on the account billing page in the console.
+In an editor you don't need `--login`: the editor offers **Sign in with Onde**, which opens the
+same page. To paste a key or use another endpoint instead, run `smb agent --setup`.
 
 To use it from an editor, point the editor at `smb agent --acp`. In Zed's settings:
 
@@ -108,8 +109,8 @@ secret. `smb agent --yolo` turns those prompts off.
 
 | Variable | Effect |
 |---|---|
-| `SMB_AGENT_PROVIDER` | `onde` or `openai` uses your own key. Unset uses smbCloud inference, even if a key below is set |
-| `ONDE_API_KEY` | Your own Onde Inference key (`app-id:app-secret`) |
+| `SMB_AGENT_PROVIDER` | `onde` or `openai` uses the key from the environment and offers terminal setup instead of the browser sign-in |
+| `ONDE_API_KEY` | An Onde Inference key (`app-id:app-secret`) |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL` | An OpenAI API compatible endpoint |
 | `SMB_AGENT_MODEL` | The model to use |
 | `SMB_AGENT_YOLO` | `1` approves every action |

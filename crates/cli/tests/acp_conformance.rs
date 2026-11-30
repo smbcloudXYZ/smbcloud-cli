@@ -9,6 +9,7 @@
 use {
     ed_acp_testkit::{mock, temp_dir, Env, Perm, Raw, Step, Target},
     serde_json::json,
+    serde_json::Value,
     std::{
         collections::HashMap,
         path::Path,
@@ -81,17 +82,20 @@ async fn smbcloud_reads_run_unasked_and_deletes_ask_first() {
     agent.finish().await;
 }
 
-/// An agent with no provider chosen, so it uses the smbCloud session of `home`. `ONDE_API_KEY`
-/// and `SMB_AGENT_BASE_URL` stay set, as they would be for someone who also uses other tools.
+/// An agent on smbCloud-paid inference with the smbCloud session of `home`. `ONDE_API_KEY` and
+/// `SMB_AGENT_BASE_URL` stay set, as they would be for someone who also uses other tools.
 fn smbcloud_session(home: &Path, inference_url: &str, stray_url: &str) -> Env {
     let mut environment = target().env(home, stray_url);
-    environment.unset(OWN_PROVIDER);
+    environment.set(OWN_PROVIDER, "smbcloud");
     environment.unset("SMB_AGENT_MODEL");
     environment.set("HOME", home.display().to_string());
     environment.set("ENVIRONMENT", "dev");
     environment.set("SMB_AGENT_CLOUD_URL", inference_url);
     environment
 }
+
+/// The app key the stubbed connect flow hands over.
+const SIGNED_IN_KEY: &str = "app-1:signed-in-secret";
 
 /// `Authorization` by path.
 type Seen = Arc<Mutex<HashMap<String, String>>>;
@@ -115,7 +119,13 @@ async fn inference_stub() -> (String, Seen) {
                 seen.lock()
                     .expect("seen")
                     .insert(path.to_string(), authorization.to_string());
-                let (kind, body) = if path.ends_with("/models") {
+                let (kind, body) = if path.ends_with("/cli/token") {
+                    // What onde-cloud answers for a valid one-time code.
+                    let grant = json!({ "key": SIGNED_IN_KEY, "user_token": "user-token",
+                        "email": "someone@example.test", "app": { "id": "a", "name": "Laptop" },
+                        "cloud_models": ["onde-balanced"] });
+                    ("application/json", grant.to_string())
+                } else if path.ends_with("/models") {
                     let models = json!({ "object": "list",
                         "data": [{ "id": "onde-balanced", "object": "model" }] });
                     ("application/json", models.to_string())
@@ -225,5 +235,117 @@ async fn signed_out_says_how_to_sign_in_and_ignores_a_stray_key() {
     assert!(error.to_string().contains("smb login"), "{error}");
     assert!(seen.lock().expect("seen").is_empty());
     assert!(stray.payloads.lock().expect("mock payloads").is_empty());
+    agent.finish().await;
+}
+
+/// The editor's side of an `authenticate` that asks it to open a page: accept the URL
+/// elicitation, then play the browser, which onde-web would send back to the agent's loopback
+/// callback with a one-time code once the user pressed Connect.
+async fn sign_in_as_the_editor(agent: &mut Raw) -> Value {
+    let id = agent.next_id;
+    agent.next_id += 1;
+    agent
+        .send(
+            json!({ "jsonrpc": "2.0", "id": id, "method": "authenticate",
+                      "params": { "methodId": "onde" } }),
+        )
+        .await;
+    loop {
+        let message = agent.next_message().await;
+        if message["method"] == "elicitation/create" {
+            let url = message["params"]["url"]
+                .as_str()
+                .expect("a sign-in URL")
+                .to_string();
+            assert!(
+                url.contains("/connect?") && url.contains("client=smb"),
+                "{url}"
+            );
+            agent
+                .send(json!({ "jsonrpc": "2.0", "id": message["id"],
+                              "result": { "action": "accept" } }))
+                .await;
+            let query = |name: &str| {
+                url.split(['?', '&'])
+                    .find_map(|pair| pair.strip_prefix(&format!("{name}=")))
+                    .map(|value| value.replace("%3A", ":").replace("%2F", "/"))
+                    .expect(name)
+            };
+            let callback = format!(
+                "{}?code=one-time&state={}",
+                query("redirect_uri"),
+                query("state")
+            );
+            tokio::spawn(async move {
+                let page = reqwest::get(callback).await.expect("callback").text().await;
+                assert!(page.expect("page").contains("Connected"));
+            });
+        } else if message.get("method").is_none() && message["id"] == json!(id) {
+            return message;
+        } else {
+            agent.notes.push(message);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_editor_without_terminal_auth_signs_in_through_the_browser() {
+    let home = temp_dir("smb-home");
+    let work = temp_dir("smb-work");
+    let (onde_url, seen) = inference_stub().await;
+    let mut environment = target().env(&home, &onde_url.replace("/agent", ""));
+    environment.unset(OWN_PROVIDER);
+    environment.unset("ONDE_API_KEY");
+    environment.set("HOME", home.display().to_string());
+    environment.set("ONDE_WEB_URL", "https://connect.example.test");
+    let mut agent = Raw::spawn(&environment);
+    // What Android Studio sends: no terminal, no terminal auth, URL elicitation.
+    let hello = agent
+        .ok(
+            "initialize",
+            json!({ "protocolVersion": 1, "clientCapabilities": {
+            "fs": { "readTextFile": true, "writeTextFile": true }, "terminal": false,
+            "auth": {}, "elicitation": { "form": {}, "url": {} } } }),
+        )
+        .await;
+    assert_eq!(hello["authMethods"][0]["id"], "onde");
+    assert_eq!(
+        hello["authMethods"][0]["type"],
+        Value::Null,
+        "an agent method: {hello}"
+    );
+    let refused = agent
+        .call("session/new", json!({ "cwd": work, "mcpServers": [] }))
+        .await
+        .expect_err("not signed in yet");
+    assert_eq!(refused["code"], -32000);
+
+    let signed_in = sign_in_as_the_editor(&mut agent).await;
+
+    assert!(signed_in.get("error").is_none(), "{signed_in}");
+    let stored = std::fs::read_to_string(home.join("env")).expect("stored sign-in");
+    assert!(
+        stored.contains(&format!("ONDE_API_KEY={SIGNED_IN_KEY}")),
+        "{stored}"
+    );
+    let session = agent.new_session(&work, json!([])).await;
+    assert_eq!(
+        agent.text_prompt(&session, "hi").await["stopReason"],
+        "end_turn"
+    );
+    let sent = seen.lock().expect("seen").clone();
+    assert_eq!(
+        sent.get("/v1/chat/completions").map(String::as_str),
+        Some(format!("Bearer {SIGNED_IN_KEY}").as_str()),
+        "{sent:?}"
+    );
+
+    agent.ok("logout", json!({})).await;
+    assert!(!home.join("env").exists());
+    let refused = agent
+        .call("session/new", json!({ "cwd": work, "mcpServers": [] }))
+        .await
+        .expect_err("signed out");
+    assert_eq!(refused["code"], -32000);
     agent.finish().await;
 }
