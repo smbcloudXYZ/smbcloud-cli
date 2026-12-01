@@ -9,7 +9,7 @@ use {
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         deploy::{
-            process_deploy::{process_deploy, DeployOptions},
+            process_deploy::{process_deploy, process_deploy_all, DeployOptions},
             process_migrate::process_migrate,
         },
         flags::process_flags,
@@ -238,15 +238,16 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Init {}) => process_project_init(cli.environment, true).await,
         Some(Commands::Deploy {
             project,
+            all,
             dry_run,
             prebuilt,
         }) => {
-            process_deploy(
-                cli.environment,
-                project,
-                DeployOptions { dry_run, prebuilt },
-            )
-            .await
+            let options = DeployOptions { dry_run, prebuilt };
+            if all {
+                process_deploy_all(cli.environment, options).await
+            } else {
+                process_deploy(cli.environment, project, options).await
+            }
         }
         Some(Commands::Account { command }) => process_account(cli.environment, command).await,
         Some(Commands::Login {}) => process_login(cli.environment, None).await,

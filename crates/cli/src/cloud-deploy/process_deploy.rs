@@ -6,6 +6,7 @@ use {
         deploy::{
             config::{check_project, credentials, get_config, overlay_server_config},
             git::remote_deployment_setup,
+            hooks,
             process_deploy_artifact::{
                 env_token, env_token_is_blank, is_artifact, process_deploy_artifact, TOKEN_ENV,
             },
@@ -213,7 +214,92 @@ async fn process_deploy_with_token(
     if let Some(source_path) = remote.source_path.clone() {
         config.project.source_path = Some(source_path);
     }
-    process_deploy_artifact(env, config, remote, token, options).await
+    hooks::validate(&config.project, true)?;
+    run_pre_build(&config, options)?;
+    let verify_urls = verify_urls(&config, options);
+    let deployed = process_deploy_artifact(env, config, remote, token, options).await?;
+    hooks::verify_deploy(deployed, verify_urls).await
+}
+
+/// `--prebuilt` ships what is already built, so it skips `pre_build` too.
+fn run_pre_build(config: &Config, options: DeployOptions) -> Result<()> {
+    match config.project.pre_build.as_deref() {
+        Some(command) if !options.prebuilt => hooks::run_pre_build(command),
+        _ => Ok(()),
+    }
+}
+
+/// A dry run ships nothing, so there is nothing to verify.
+fn verify_urls(config: &Config, options: DeployOptions) -> Vec<String> {
+    match &config.project.verify_urls {
+        Some(urls) if !options.dry_run => urls.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The names `--all` deploys, in the order the config lists them.
+fn project_names(config: &str) -> Result<Vec<String>> {
+    let config: Config = toml::from_str(config).map_err(|error| {
+        anyhow!(fail_message(&format!(
+            "Could not parse .smb/config.toml: {error}"
+        )))
+    })?;
+    let names: Vec<String> = config
+        .projects
+        .unwrap_or_default()
+        .into_iter()
+        .map(|project| project.name)
+        .collect();
+    if names.is_empty() {
+        return Err(anyhow!(fail_message(
+            "--all deploys the [[projects]] in .smb/config.toml, and there are none."
+        )));
+    }
+    Ok(names)
+}
+
+/// Deploys every `[[projects]]` entry, one after the other, and stops at the
+/// first failure.
+pub async fn process_deploy_all(env: Environment, options: DeployOptions) -> Result<CommandResult> {
+    if env_token().is_some() {
+        return Err(anyhow!(fail_message(&format!(
+            "{TOKEN_ENV} holds a token for one app, so it cannot be used with --all. \
+             Deploy that app with --project <name>."
+        ))));
+    }
+    let config = std::fs::read_to_string(".smb/config.toml").map_err(|error| {
+        anyhow!(fail_message(&format!(
+            "Could not read .smb/config.toml: {error}"
+        )))
+    })?;
+    let names = project_names(&config)?;
+
+    for (index, name) in names.iter().enumerate() {
+        let deployed = process_deploy(env, Some(name.clone()), options)
+            .await
+            .map_err(|error| {
+                let done = names.get(..index).unwrap_or_default();
+                let skipped = names.get(index + 1..).unwrap_or_default();
+                anyhow!(stopped_message(name, &error.to_string(), done, skipped))
+            })?;
+        if index + 1 == names.len() {
+            return Ok(deployed);
+        }
+        deployed.stop_and_persist();
+    }
+    Err(anyhow!(fail_message("No project was deployed.")))
+}
+
+fn stopped_message(failed: &str, error: &str, done: &[String], skipped: &[String]) -> String {
+    let list = |names: &[String]| match names {
+        [] => "none".to_string(),
+        names => names.join(", "),
+    };
+    format!(
+        "{error}\n{failed} failed. Completed before it: {}. Not started: {}.",
+        list(done),
+        list(skipped)
+    )
 }
 
 pub async fn process_deploy(
@@ -269,11 +355,28 @@ pub async fn process_deploy(
         Some(id) => Some(get_app_deploy_config(env, client(), &access_token, id).await),
         None => None,
     };
-    if let Route::Artifact(remote) = route(app_id.as_deref(), remote, options)? {
-        return process_deploy_artifact(env, config, *remote, access_token, options).await;
-    }
-    eprintln!("{SSH_DEPRECATION}");
+    let route = route(app_id.as_deref(), remote, options)?;
+    hooks::validate(&config.project, matches!(route, Route::Artifact(_)))?;
+    run_pre_build(&config, options)?;
+    let verify_urls = verify_urls(&config, options);
 
+    let deployed = match route {
+        Route::Artifact(remote) => {
+            process_deploy_artifact(env, config, *remote, access_token, options).await?
+        }
+        Route::Legacy => {
+            eprintln!("{SSH_DEPRECATION}");
+            deploy_over_ssh(env, config, access_token).await?
+        }
+    };
+    hooks::verify_deploy(deployed, verify_urls).await
+}
+
+async fn deploy_over_ssh(
+    env: Environment,
+    config: Config,
+    access_token: String,
+) -> Result<CommandResult> {
     // Route Vite SPA projects to a dedicated local-build + rsync deploy path.
     // The kind field in config.toml drives this: kind = "vite-spa".
     if config.project.kind.as_deref() == Some("vite-spa") {
@@ -625,5 +728,67 @@ mod route_tests {
             route(Some("a"), Some(Ok(cfg(Some("legacy_ssh")))), none).unwrap(),
             Route::Legacy
         ));
+    }
+}
+
+#[cfg(test)]
+mod all_tests {
+    use super::*;
+
+    const CONFIG: &str = r#"
+name = "workspace"
+
+[project]
+id = 1
+name = "workspace"
+runner = 255
+
+[[projects]]
+id = 1
+name = "server"
+kind = "rust"
+pre_build = "make web"
+pre_launch = "systemctl --user start backup.service"
+verify_urls = ["https://app.example.com/healthz"]
+
+[[projects]]
+id = 1
+name = "site"
+"#;
+
+    #[test]
+    fn all_keeps_the_config_order() {
+        assert_eq!(project_names(CONFIG).unwrap(), ["server", "site"]);
+    }
+
+    #[test]
+    fn all_needs_sub_projects() {
+        let single = "name = \"app\"\n[project]\nid = 1\n";
+        assert!(project_names(single).is_err());
+    }
+
+    #[test]
+    fn hooks_are_read_from_the_config() {
+        let config: Config = toml::from_str(CONFIG).unwrap();
+        let config = resolve_sub_project(config, "server").unwrap();
+        assert_eq!(config.project.pre_build.as_deref(), Some("make web"));
+        assert_eq!(
+            verify_urls(&config, DeployOptions::default()),
+            ["https://app.example.com/healthz"]
+        );
+        let dry_run = DeployOptions {
+            dry_run: true,
+            prebuilt: false,
+        };
+        assert!(verify_urls(&config, dry_run).is_empty());
+    }
+
+    #[test]
+    fn a_stopped_run_names_what_did_and_did_not_happen() {
+        let message = stopped_message("site", "boom", &["server".to_string()], &[]);
+        assert_eq!(
+            message,
+            "boom\nsite failed. Completed before it: server. Not started: none."
+        );
     }
 }

@@ -10,10 +10,12 @@ Use this skill when work touches `kind = "rust"` deploy targets.
 ## What `smb deploy` does
 
 1. Resolves `process_manager` and `health_path` (a bad value fails before the build).
-2. Builds `--release --bin <binary_name>` for `rust_target` (cargo, `cargo-zigbuild` or `cross`).
+2. Runs `pre_build`, if set, then builds `--release --bin <binary_name>` for `rust_target` (cargo, `cargo-zigbuild` or `cross`). On macOS and Linux it raises its open-file limit first, which the cross-linker needs.
 3. rsyncs the binary to `<path>/<binary>.new`.
-4. Runs a remote script that copies the live binary to `<binary>.previous`, moves `.new` into place, restarts the service, and checks it.
-5. If the check fails and `.previous` exists, restores it, restarts, prints the last 20 log lines, and exits non-zero. The deployment is marked `Failed`.
+4. Runs `pre_launch`, if set, on the server. A failure stops here, with the live binary unchanged.
+5. Runs a remote script that copies the live binary to `<binary>.previous`, moves `.new` into place, restarts the service, and checks it.
+6. If the check fails and `.previous` exists, restores it, restarts, prints the last 20 log lines, and exits non-zero. The deployment is marked `Failed`.
+7. Requests each of `verify_urls`, if set.
 
 ## Config
 
@@ -30,6 +32,21 @@ health_path = "/health"             # optional; must start with "/"
 
 - `process_manager`: unset, `""` and `"nohup"` keep the kill-and-nohup start. `"systemd"` restarts `<binary_name>.service`. Any other value is an error, so a typo cannot start a second process next to a supervised one.
 - `health_path`: with `port` set, the script polls `http://127.0.0.1:<port><health_path>` with `curl -fsS` once a second for up to 30 seconds. Without both, the check is `systemctl --user is-active` after a short sleep (systemd) or `pidof` (nohup). Only letters, digits and `/ - _ . ~ %` are accepted.
+
+## Hooks
+
+```toml
+[project]
+pre_build = "cd web && trunk build --release"            # on your machine, before the build
+pre_launch = "systemctl --user start my-backup.service"  # on the server, before the binary swap
+verify_urls = ["https://app.example.com/healthz"]        # after the deploy
+```
+
+- `pre_build` runs in the directory holding `.smb/`, through `sh -c` (`cmd /C` on Windows). Every kind supports it. `--prebuilt` skips it.
+- `pre_launch` is for `rust` apps only; on any other app the deploy refuses to start. It runs as the app user in `path`, with `XDG_RUNTIME_DIR` set so `systemctl --user` works, and with stdin closed. Its exit status is the shell's, so a pipeline reports its last command. Use it for what must happen before new code starts, such as a database backup. A oneshot unit started this way blocks until it finishes and fails the deploy if it fails.
+- `verify_urls` must each answer 2xx (redirects are followed) within 30 attempts, one second apart. A failure exits non-zero. The new binary stays live: only `health_path` rolls back.
+- The server does not store hooks. `smb migrate` keeps them in the file.
+- Older CLI versions ignore unknown keys, so a target that depends on `pre_launch` needs a CLI that has it.
 
 ## Remote layout
 

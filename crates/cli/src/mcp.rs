@@ -794,6 +794,9 @@ struct DeployArgs {
     /// Sub-project to deploy, for monorepo configs with `[[projects]]`.
     #[serde(default)]
     project: Option<String>,
+    /// Deploy every `[[projects]]` entry in config order. Not with `project`.
+    #[serde(default)]
+    all: bool,
     /// Static sites published over HTTPS: list what would be uploaded and stop.
     #[serde(default)]
     dry_run: bool,
@@ -2014,7 +2017,8 @@ impl SmbMcpServer {
                        list the files first, `prebuilt` to skip the build), other kinds push to \
                        the server and restart the app, so it can take minutes. Needs an existing `.smb/config.toml` (see `project_init`) and \
                        never prompts. For monorepo configs pass `project` to pick a \
-                       sub-project. Returns {success, exit_code, output_tail} with the last \
+                       sub-project, or `all` to deploy each of them. A target's `pre_build`, \
+                       `pre_launch` and `verify_urls` hooks run as part of the deploy. Returns {success, exit_code, output_tail} with the last \
                        ~200 lines of output; the call is an error when the deploy exits non-zero."
     )]
     async fn deploy(
@@ -2027,6 +2031,9 @@ impl SmbMcpServer {
         let mut command = vec!["deploy"];
         if let Some(project) = args.project.as_deref() {
             command.extend(["--project", project]);
+        }
+        if args.all {
+            command.push("--all");
         }
         if args.dry_run {
             command.push("--dry-run");
