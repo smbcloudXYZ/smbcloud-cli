@@ -80,6 +80,10 @@ pub enum Commands {
         /// Matches the `name` field in .smb/config.toml. Omit to deploy the root project.
         #[arg(short, long)]
         project: Option<String>,
+        /// Deploy every [[projects]] entry in the order .smb/config.toml lists them,
+        /// stopping at the first failure.
+        #[arg(long, conflicts_with = "project")]
+        all: bool,
         /// Apps published over HTTPS only (refused on SSH-deployed apps): print the
         /// app, the file list and the total size, then stop before anything is uploaded.
         #[arg(long)]
