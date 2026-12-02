@@ -470,9 +470,16 @@ fn build_local_binary(source: &str, rust_target: &str, binary_name: &str) -> Res
     }
 
     // Linking a cross-compiled binary opens more files than the macOS default allows.
+    // Best effort: the build often fits in the current limit, so say so and carry on.
     #[cfg(unix)]
-    if let Err(error) = rlimit::increase_nofile_limit(OPEN_FILE_LIMIT) {
-        log::warn!("Could not raise the open file limit: {error}");
+    match rlimit::increase_nofile_limit(OPEN_FILE_LIMIT) {
+        Ok(limit) if limit >= OPEN_FILE_LIMIT => {}
+        Ok(limit) => eprintln!(
+            "Warning: the open file limit is {limit}, below {OPEN_FILE_LIMIT}. If linking fails with too many open files, raise the hard limit."
+        ),
+        Err(error) => eprintln!(
+            "Warning: could not raise the open file limit: {error}. If linking fails with too many open files, run `ulimit -n {OPEN_FILE_LIMIT}` first."
+        ),
     }
 
     let status = build_command
