@@ -959,8 +959,11 @@ async fn run_cli_subcommand(
 
 #[tool_router(router = cloud_tool_router, vis = "pub(crate)")]
 impl SmbMcpServer {
-    #[tool(description = "Get the authenticated smbCloud user's account info. \
-                          Requires a prior `smb login`; returns the user as JSON.")]
+    #[tool(
+        description = "Get the authenticated smbCloud user's account info. \
+                          Requires a prior `smb login`; returns the user as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn me(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
         let user = me(self.environment, client(), &token)
@@ -971,7 +974,10 @@ impl SmbMcpServer {
 
     // ── Projects ─────────────────────────────────────────────────────────
 
-    #[tool(description = "List the authenticated user's smbCloud projects as a JSON array.")]
+    #[tool(
+        description = "List the authenticated user's smbCloud projects as a JSON array.",
+        annotations(read_only_hint = true)
+    )]
     async fn project_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
         let projects = get_projects(self.environment, client(), token)
@@ -980,7 +986,10 @@ impl SmbMcpServer {
         json_result(&projects)
     }
 
-    #[tool(description = "Show a single smbCloud project by ID, returned as JSON.")]
+    #[tool(
+        description = "Show a single smbCloud project by ID, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn project_show(
         &self,
         Parameters(args): Parameters<ProjectShowArgs>,
@@ -1032,8 +1041,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List deployments for a project by project ID, returned as a JSON array. \
                        Hosts that support MCP Apps render an interactive dashboard.",
-        meta = deployments_tool_meta()
-    )]
+        meta = deployments_tool_meta(), annotations(read_only_hint = true))]
     async fn deployments(
         &self,
         Parameters(args): Parameters<DeploymentsArgs>,
@@ -1121,7 +1129,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List the GresIQ apps in the selected tenant as JSON, optionally for one \
-                       project. Shows key metadata (last four characters) only, never a secret."
+                       project. Shows key metadata (last four characters) only, never a secret.",
+        annotations(read_only_hint = true)
     )]
     async fn gresiq_app_list(
         &self,
@@ -1158,7 +1167,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List a project's smbCloud Flags (boolean feature flags with email, \
-                       domain and percent targeting) as JSON. The project needs a GresIQ app."
+                       domain and percent targeting) as JSON. The project needs a GresIQ app.",
+        annotations(read_only_hint = true)
     )]
     async fn flags_list(
         &self,
@@ -1173,7 +1183,10 @@ impl SmbMcpServer {
         json_result(&flags)
     }
 
-    #[tool(description = "Show one smbCloud Flag by key, returned as JSON.")]
+    #[tool(
+        description = "Show one smbCloud Flag by key, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn flags_get(
         &self,
         Parameters(args): Parameters<FlagsGetArgs>,
@@ -1246,7 +1259,8 @@ impl SmbMcpServer {
     // ── Tenants ──────────────────────────────────────────────────────────
 
     #[tool(
-        description = "List the authenticated user's smbCloud tenants (workspaces) as a JSON array."
+        description = "List the authenticated user's smbCloud tenants (workspaces) as a JSON array.",
+        annotations(read_only_hint = true)
     )]
     async fn tenant_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -1256,7 +1270,10 @@ impl SmbMcpServer {
         json_result(&tenants)
     }
 
-    #[tool(description = "Show a single smbCloud tenant by ID, returned as JSON.")]
+    #[tool(
+        description = "Show a single smbCloud tenant by ID, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn tenant_show(
         &self,
         Parameters(args): Parameters<TenantShowArgs>,
@@ -1312,7 +1329,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List Run runners with status, tags, flags and active job count, as a \
-                       JSON array. Requires an admin user."
+                       JSON array. Requires an admin user.",
+        annotations(read_only_hint = true)
     )]
     async fn run_runners_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -1380,7 +1398,10 @@ impl SmbMcpServer {
 
     // ── Mail apps ────────────────────────────────────────────────────────
 
-    #[tool(description = "List the authenticated user's smbCloud Mail apps as a JSON array.")]
+    #[tool(
+        description = "List the authenticated user's smbCloud Mail apps as a JSON array.",
+        annotations(read_only_hint = true)
+    )]
     async fn mail_list(
         &self,
         Parameters(args): Parameters<MailAppListArgs>,
@@ -1394,7 +1415,10 @@ impl SmbMcpServer {
         json_result(&mail_apps)
     }
 
-    #[tool(description = "Show a single Mail app by ID, returned as JSON.")]
+    #[tool(
+        description = "Show a single Mail app by ID, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn mail_show(
         &self,
         Parameters(args): Parameters<MailAppShowArgs>,
@@ -1610,8 +1634,7 @@ impl SmbMcpServer {
         description = "List inbound mail messages for an inbox, most recent first, as a JSON array \
                        (at most the newest 50). Hosts that support MCP Apps render an \
                        interactive inbox.",
-        meta = inbox_tool_meta()
-    )]
+        meta = inbox_tool_meta(), annotations(read_only_hint = true))]
     async fn mail_message_list(
         &self,
         Parameters(args): Parameters<MailMessageListArgs>,
@@ -1630,7 +1653,10 @@ impl SmbMcpServer {
         mail_messages_result(&args.app_id, &args.inbox_id, &messages)
     }
 
-    #[tool(description = "Show a single inbound mail message, returned as JSON.")]
+    #[tool(
+        description = "Show a single inbound mail message, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn mail_message_show(
         &self,
         Parameters(args): Parameters<MailMessageShowArgs>,
@@ -1764,7 +1790,8 @@ impl SmbMcpServer {
     // ── Deployments, frontend apps, deploy repos ─────────────────────────
 
     #[tool(
-        description = "Show a single deployment by project ID and deployment ID, returned as JSON."
+        description = "Show a single deployment by project ID and deployment ID, returned as JSON.",
+        annotations(read_only_hint = true)
     )]
     async fn deployment_show(
         &self,
@@ -1778,7 +1805,10 @@ impl SmbMcpServer {
         json_result(&deployment)
     }
 
-    #[tool(description = "List the frontend apps (deployable apps) of a project as a JSON array.")]
+    #[tool(
+        description = "List the frontend apps (deployable apps) of a project as a JSON array.",
+        annotations(read_only_hint = true)
+    )]
     async fn frontend_app_list(
         &self,
         Parameters(args): Parameters<FrontendAppListArgs>,
@@ -1791,7 +1821,10 @@ impl SmbMcpServer {
         json_result(&frontend_apps)
     }
 
-    #[tool(description = "Show a single frontend app by ID, returned as JSON.")]
+    #[tool(
+        description = "Show a single frontend app by ID, returned as JSON.",
+        annotations(read_only_hint = true)
+    )]
     async fn frontend_app_show(
         &self,
         Parameters(args): Parameters<FrontendAppShowArgs>,
@@ -2347,6 +2380,43 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 8);
+    }
+
+    // The ACP agent runs read-only tools without asking, so a tool that writes or
+    // returns a secret must never join this list.
+    #[test]
+    fn only_secret_free_reads_carry_read_only_hint() {
+        const READ_ONLY: [&str; 17] = [
+            "deployment_show",
+            "deployments",
+            "flags_get",
+            "flags_list",
+            "frontend_app_list",
+            "frontend_app_show",
+            "gresiq_app_list",
+            "mail_list",
+            "mail_message_list",
+            "mail_message_show",
+            "mail_show",
+            "me",
+            "project_list",
+            "project_show",
+            "run_runners_list",
+            "tenant_list",
+            "tenant_show",
+        ];
+        let tools = SmbMcpServer::cloud_tool_router().list_all();
+        let mut hinted: Vec<&str> = tools
+            .iter()
+            .filter(|tool| {
+                tool.annotations
+                    .as_ref()
+                    .is_some_and(|annotations| annotations.read_only_hint == Some(true))
+            })
+            .map(|tool| tool.name.as_ref())
+            .collect();
+        hinted.sort_unstable();
+        assert_eq!(hinted, READ_ONLY);
     }
 
     #[test]
