@@ -62,6 +62,7 @@ CI gate (mirror it locally before pushing — see `.github/workflows/ci.yml`):
 cargo fmt --all -- --check
 cargo clippy --workspace --exclude smbcloud-auth-sdk-wasm --tests -- -D warnings   # warnings are denied
 cargo test  --workspace --exclude smbcloud-auth-sdk-wasm
+cargo test -p smbcloud-cli --features acp-conformance --test acp_conformance
 cargo test -p smbcloud-model app_auth::tests::some_test    # a single test
 ```
 

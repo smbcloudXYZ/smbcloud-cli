@@ -4,12 +4,12 @@ use {
     console::style,
     smbcloud_cli::{
         account::{login::process_login, logout::process_logout, me::process_me, process_account},
-        clear_smb_token,
-        cli::{Cli, CommandResult, Commands},
+        agent, clear_smb_token,
+        cli::{AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         deploy::{
-            process_deploy::{process_deploy, DeployOptions},
+            process_deploy::{process_deploy, process_deploy_all, DeployOptions},
             process_migrate::process_migrate,
         },
         flags::process_flags,
@@ -102,6 +102,31 @@ async fn main() {
     };
     smbcloud_cli::interface::set_interface(interface);
 
+    let agent_args = match cli.agent_args() {
+        Ok(agent_args) => agent_args,
+        Err(message) => {
+            eprintln!(
+                "{} {}",
+                style("✘".to_string()).for_stderr().red(),
+                style(message).red()
+            );
+            std::process::exit(1);
+        }
+    };
+    if let Some(args) = agent_args {
+        match run_agent(cli.environment, args).await {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                eprintln!(
+                    "{} {}",
+                    style("✘".to_string()).for_stderr().red(),
+                    style(format!("{e:#}")).red()
+                );
+                std::process::exit(1);
+            }
+        }
+    }
+
     // MCP mode runs a stdio server instead of a one-shot command. It implies
     // non-interactive, and all diagnostics must go to stderr so the stdout
     // JSON-RPC stream stays clean.
@@ -142,6 +167,25 @@ async fn main() {
             }
             std::process::exit(1);
         }
+    }
+}
+
+/// The smbCloud agent: setup, the model list, the ACP server or the terminal UI.
+///
+/// `setup_logging` is skipped on purpose. The agent starts `smb --mcp` as a child,
+/// which truncates the shared log file, so the agent logs to stderr instead.
+async fn run_agent(environment: Environment, args: AgentArgs) -> Result<()> {
+    if args.setup {
+        agent::setup().await
+    } else if args.login {
+        agent::login().await
+    } else if args.list_models {
+        agent::list_models(environment).await
+    } else if args.acp {
+        smbcloud_cli::ci::set_ci(true);
+        agent::serve_acp(environment, args.yolo).await
+    } else {
+        agent::run_tui(environment, args.yolo).await
     }
 }
 
@@ -194,15 +238,16 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Init {}) => process_project_init(cli.environment, true).await,
         Some(Commands::Deploy {
             project,
+            all,
             dry_run,
             prebuilt,
         }) => {
-            process_deploy(
-                cli.environment,
-                project,
-                DeployOptions { dry_run, prebuilt },
-            )
-            .await
+            let options = DeployOptions { dry_run, prebuilt };
+            if all {
+                process_deploy_all(cli.environment, options).await
+            } else {
+                process_deploy(cli.environment, project, options).await
+            }
         }
         Some(Commands::Account { command }) => process_account(cli.environment, command).await,
         Some(Commands::Login {}) => process_login(cli.environment, None).await,
@@ -216,6 +261,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Tenant { command }) => process_tenant(cli.environment, command).await,
         Some(Commands::ControlKit { command }) => process_controlkit(command).await,
         Some(Commands::Migrate {}) => process_migrate(cli.environment).await,
+        Some(Commands::Agent(_)) => unreachable!("handled in main: the agent has no spinner"),
         None => unreachable!("handled above: bare invocation prints help and exits"),
     }
 }

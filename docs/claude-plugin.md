@@ -2,11 +2,13 @@
 
 smbCloud ships a plugin for Claude's plugin directory. It adds the hosted
 smbCloud MCP server to Claude (claude.ai chat, Cowork, and Claude Code) so a
-user can read and send mail from their smbCloud Mail inboxes and run web
-searches in a conversation.
+user can work with their smbCloud account in a conversation. Today that means
+reading and sending mail from their smbCloud Mail inboxes and running web
+searches. The same plugin is listed in OpenAI's directory; see
+[One plugin, two directories](./openai-plugin.md#one-plugin-two-directories).
 
 The plugin is separate from `smb --mcp`. The hosted server exposes the mail and
-web search tools and signs users in with OAuth. The full tool set (projects,
+web search tools for now and signs users in with OAuth. The full tool set (projects,
 deployments, tenants, Auth apps) stays in the local `smb --mcp` server, which
 needs the CLI installed and only works in Claude Code. See [MCP Server](./mcp.md).
 
@@ -62,6 +64,14 @@ Submission happens in the developer portal at <https://claude.ai/directory/manag
 A submission is per plugin folder, and the limit is 10 submissions per
 organization per 24 hours.
 
+## The MCP connector
+
+A hosted server bundled in a plugin shows as unregistered until the server is
+also submitted as an **MCP connector** (**Submit new**, then **MCP connector**,
+with `https://api.smbcloud.xyz/v1/mcp`). It is a separate submission from the
+plugin bundle. Its "Connect and authorize" step signs in the way claude.ai does,
+so it exercises the confidential registration above.
+
 ## What the directory checks
 
 These rules caused real validation findings or are easy to break later:
@@ -97,6 +107,11 @@ MCP authorization flow:
 - Protected-resource metadata whose `resource` equals the MCP URL exactly.
 - Authorization server metadata with PKCE `S256`, `none` among the token endpoint
   auth methods, and a registration endpoint (dynamic client registration).
+- Registration for both kinds of Claude client. Claude Code registers as a public
+  client (`none`) with a loopback callback. claude.ai registers as a confidential
+  web client (`client_secret_post` or `client_secret_basic`) and needs a secret
+  back. A server that accepts only `none` works in Claude Code and fails in
+  claude.ai. PKCE stays required for both.
 - Callbacks for `https://claude.ai/api/mcp/auth_callback` and loopback
   redirects with any port for Claude Code.
 - Refresh token rotation for public clients.

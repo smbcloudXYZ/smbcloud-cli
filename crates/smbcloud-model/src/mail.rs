@@ -59,6 +59,12 @@ pub struct MailApp {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub status: MailStatus,
+    // `None` from an API that does not report billing. For an unpaid app the
+    // API sends the setup values below as empty rather than omitting them.
+    #[serde(default)]
+    pub billing_active: Option<bool>,
+    #[serde(default)]
+    pub billing_status: Option<String>,
     pub ses_inbound_mx_value: String,
     pub inbound_bucket_name: String,
     pub inbound_email_key_prefix: String,
@@ -184,4 +190,40 @@ pub struct MailTestEmailDelivery {
     pub recipient_email: String,
     pub delivery_method: String,
     pub sent_at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mail_app_reads_billing_state_and_tolerates_its_absence() {
+        let mut payload = serde_json::json!({
+            "id": "5f0c2a9e-3a53-4f3b-9d5e-1f2b6c7d8e90",
+            "name": "Example Mail",
+            "domain": "example.com",
+            "aws_region": "eu-north-1",
+            "project_id": 1,
+            "tenant_id": 1,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "status": 0,
+            "ses_inbound_mx_value": "",
+            "inbound_bucket_name": "",
+            "inbound_email_key_prefix": "v1/inbound",
+            "lambda_config": {},
+            "inboxes": []
+        });
+
+        let without: MailApp = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(without.billing_active, None);
+        assert_eq!(without.billing_status, None);
+
+        payload["billing_active"] = serde_json::json!(false);
+        payload["billing_status"] = serde_json::json!("inactive");
+
+        let unpaid: MailApp = serde_json::from_value(payload).unwrap();
+        assert_eq!(unpaid.billing_active, Some(false));
+        assert_eq!(unpaid.billing_status.as_deref(), Some("inactive"));
+    }
 }
