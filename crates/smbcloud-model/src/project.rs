@@ -148,6 +148,18 @@ pub struct Project {
     /// id like "org.swift.632202605101a". Unnecessary when `swift` is already a
     /// swift.org toolchain (e.g. via swiftly).
     pub swift_toolchain: Option<String>,
+    /// Shell command run on the deploying machine, in the directory holding
+    /// `.smb/`, before anything is built or uploaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_build: Option<String>,
+    /// Shell command run on the server, in the app directory, after a `rust`
+    /// binary is uploaded and before it replaces the live one, e.g. a database
+    /// backup. A failure leaves the live binary in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_launch: Option<String>,
+    /// URLs that must answer with a success status once the deploy is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verify_urls: Option<Vec<String>>,
 }
 
 impl Display for Project {

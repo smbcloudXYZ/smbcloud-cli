@@ -26,6 +26,8 @@ use {
 };
 
 const DEFAULT_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
+#[cfg(unix)]
+const OPEN_FILE_LIMIT: u64 = 10_240;
 
 /// Deploys a Rust service by cross-compiling a Linux binary locally, uploading
 /// only the executable, and restarting it on the remote host.
@@ -42,6 +44,8 @@ const DEFAULT_RUST_TARGET: &str = "x86_64-unknown-linux-gnu";
 ///     `<binary_name>.service` with `systemctl --user` (see `resolve_supervisor`)
 ///   - `port`, `health_path` — when both are set, the deploy polls
 ///     `http://127.0.0.1:<port><health_path>` after the restart
+///   - `pre_launch` — command run on the server after the upload and before the
+///     live binary is replaced
 ///
 /// The binary is uploaded as `<binary>.new`, the live one is kept as
 /// `<binary>.previous`, and a failed check restores it.
@@ -236,10 +240,49 @@ pub async fn process_deploy_rust(env: Environment, config: Config) -> Result<Com
     upload_spinner.stop_and_persist(
         &format!("  {}", console::style("\u{25fc}").cyan()),
         format!(
-            "{}    Starting {}\u{2026}",
-            console::style("Launch").white().bold(),
+            "{}  {}",
+            console::style("Uploaded").white().bold(),
             console::style(&binary_name).dim(),
         ),
+    );
+
+    if let Some(command) = config.project.pre_launch.as_deref() {
+        println!(
+            "  {} {}    {}",
+            console::style("\u{25fc}").cyan(),
+            console::style("Pre-launch").white().bold(),
+            console::style(command).dim(),
+        );
+        let script = build_remote_pre_launch_script(remote_path, command);
+        let output = run_remote_script(&identity_file_str, &known_hosts_file, &rsync_host, &script)
+            .map_err(|error| anyhow!(fail_message(&format!("Failed to spawn SSH: {}", error))))?;
+        if !output.status.success() {
+            print_output_details(&output);
+            drop(known_hosts_file);
+            mark_failed(
+                &deploy_ref,
+                &created_deployment,
+                &config,
+                env,
+                &access_token,
+            )
+            .await;
+            return Err(anyhow!(fail_message(&format!(
+                "pre_launch exited with {}. The live '{}' was not changed.",
+                output.status, binary_name
+            ))));
+        }
+        let output_text = String::from_utf8_lossy(&output.stdout);
+        for line in output_text.lines() {
+            println!("    {}", console::style(line).dim());
+        }
+    }
+
+    println!(
+        "  {} {}    Starting {}\u{2026}",
+        console::style("\u{25fc}").cyan(),
+        console::style("Launch").white().bold(),
+        console::style(&binary_name).dim(),
     );
 
     let deploy_script =
@@ -426,6 +469,19 @@ fn build_local_binary(source: &str, rust_target: &str, binary_name: &str) -> Res
         ))));
     }
 
+    // Linking a cross-compiled binary opens more files than the macOS default allows.
+    // Best effort: the build often fits in the current limit, so say so and carry on.
+    #[cfg(unix)]
+    match rlimit::increase_nofile_limit(OPEN_FILE_LIMIT) {
+        Ok(limit) if limit >= OPEN_FILE_LIMIT => {}
+        Ok(limit) => eprintln!(
+            "Warning: the open file limit is {limit}, below {OPEN_FILE_LIMIT}. If linking fails with too many open files, raise the hard limit."
+        ),
+        Err(error) => eprintln!(
+            "Warning: could not raise the open file limit: {error}. If linking fails with too many open files, run `ulimit -n {OPEN_FILE_LIMIT}` first."
+        ),
+    }
+
     let status = build_command
         .current_dir(source)
         .stdout(Stdio::inherit())
@@ -489,6 +545,31 @@ esac
 
 mkdir -p "$APP_PATH"
 echo "Prepared $APP_PATH"
+"#,
+        remote_path = shell_single_quote(remote_path),
+    )
+}
+
+/// Remote script for `pre_launch`. The command is the user's own shell, so it
+/// goes in verbatim. Its stdin is closed because the script itself arrives on
+/// stdin, and a command reading it would swallow the lines that follow.
+fn build_remote_pre_launch_script(remote_path: &str, command: &str) -> String {
+    format!(
+        r#"set -e
+exec 2>&1
+APP_PATH={remote_path}
+
+case "$APP_PATH" in
+    /*) ;;
+    *) APP_PATH="$HOME/$APP_PATH" ;;
+esac
+
+cd "$APP_PATH"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+
+{{
+{command}
+}} </dev/null
 "#,
         remote_path = shell_single_quote(remote_path),
     )
@@ -937,6 +1018,35 @@ mod tests {
         assert_eq!(resolve_health_url(None, Some("/health")).unwrap(), None);
         assert_eq!(resolve_health_url(Some(8080), None).unwrap(), None);
         assert_eq!(resolve_health_url(Some(8080), Some("")).unwrap(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pre_launch_runs_in_the_app_directory_and_reports_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_string_lossy().into_owned();
+        let run = |command: &str| {
+            let script = build_remote_pre_launch_script(&path, command);
+            let mut child = Command::new("sh")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(script.as_bytes())
+                .unwrap();
+            child.wait_with_output().unwrap()
+        };
+
+        let output = run("cat\ntouch marker\necho done");
+        assert!(output.status.success());
+        assert!(directory.path().join("marker").exists());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "done\n");
+        assert!(!run("false\necho unreachable").status.success());
+        assert!(!run("true && false").status.success());
     }
 
     #[test]

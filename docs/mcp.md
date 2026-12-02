@@ -88,6 +88,12 @@ Claude's plugin directory lists a plugin that connects to the hosted server at
 covers Mail and web search only. For projects, deployments, tenants and Auth
 apps, use `smb --mcp` as above. See [Claude plugin](./claude-plugin.md).
 
+### ChatGPT and Codex plugin
+
+The same hosted server is packaged for OpenAI's plugin directory, which ChatGPT
+and Codex share, with the same Mail and web search tools. See
+[OpenAI plugin](./openai-plugin.md).
+
 ### Cursor
 
 Add the same shape to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json`
