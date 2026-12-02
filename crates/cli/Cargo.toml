@@ -90,5 +90,8 @@ xcrs = { workspace = true }
 [dev-dependencies]
 ed-acp-testkit = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+rlimit = { workspace = true }
+
 [target.'cfg(not(windows))'.dependencies]
 openssl = { workspace = true }

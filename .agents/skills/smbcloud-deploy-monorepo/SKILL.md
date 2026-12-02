@@ -45,6 +45,16 @@ When `runner = 255` and no `--project` flag is passed, the CLI shows an interact
 
 After selection, `resolve_sub_project()` swaps `config.project` with the matching `[[projects]]` entry. From that point, all downstream deploy code operates on a single `Project` — it does not know or care that it came from a monorepo.
 
+## Deploying every target
+
+`smb deploy --all` deploys each `[[projects]]` entry in the order the file lists them, so put the one the others depend on first. It stops at the first failure and says which targets completed and which never started. It cannot be combined with `--project`, or used with `SMB_TOKEN`, which belongs to one app.
+
+Each entry can declare its own `pre_build`, `pre_launch` and `verify_urls` (see `smbcloud-deploy-rust`, "Hooks"), so a release is one command:
+
+```sh
+smb deploy --all --ci
+```
+
 ## Config structure
 
 A monorepo `.smb/config.toml` has two layers:

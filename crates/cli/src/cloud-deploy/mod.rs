@@ -1,5 +1,6 @@
 pub mod config;
 mod git;
+mod hooks;
 pub mod process_deploy;
 pub mod process_deploy_artifact;
 pub mod process_deploy_astro_ssr;
