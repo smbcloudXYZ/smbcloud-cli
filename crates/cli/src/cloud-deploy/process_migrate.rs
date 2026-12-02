@@ -208,6 +208,10 @@ fn strip_project(project: &Project) -> Project {
         rust_target: None,
         swift_sdk: None,
         swift_toolchain: None,
+        // The server does not store hooks, so the file stays their only home.
+        pre_build: project.pre_build.clone(),
+        pre_launch: project.pre_launch.clone(),
+        verify_urls: project.verify_urls.clone(),
     }
 }
 
