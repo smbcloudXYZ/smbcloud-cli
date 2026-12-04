@@ -26,6 +26,19 @@ pub enum Commands {
         id: String,
     },
 
+    #[clap(about = "Move a project and everything under it to another tenant.")]
+    Transfer {
+        /// Project Id
+        #[clap(short, long, required = true)]
+        id: String,
+        /// Destination tenant Id. You must be an owner or admin of it.
+        #[clap(short, long, required = true)]
+        tenant_id: i32,
+        /// Skip the confirmation prompt.
+        #[clap(long)]
+        yes: bool,
+    },
+
     #[clap(about = "Use project for current CLI session.")]
     Use {
         #[clap(short, long, required = true)]

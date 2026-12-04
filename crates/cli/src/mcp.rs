@@ -71,6 +71,7 @@ use {
         crud_project_delete::delete_project,
         crud_project_deployment_read::{get_deployment, get_deployments},
         crud_project_read::{get_project, get_projects},
+        crud_project_transfer::transfer_project,
         crud_project_update::update_project,
     },
     std::{
@@ -278,6 +279,14 @@ struct ProjectUpdateArgs {
     /// The new runner. Keeps the project's current runner when omitted.
     #[serde(default)]
     runner: Option<McpRunner>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ProjectTransferArgs {
+    /// The project ID to move.
+    id: String,
+    /// The destination tenant ID. The user must be an owner or admin of it.
+    tenant_id: i32,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1114,6 +1123,23 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
+        json_result(&project)
+    }
+
+    #[tool(
+        description = "Move a project, with its repos, apps and services, to another tenant \
+                       (team). Members of the current tenant lose access. The user must be \
+                       an owner or admin of both tenants. Returns the moved project as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn project_transfer(
+        &self,
+        Parameters(args): Parameters<ProjectTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project = transfer_project(self.environment, client(), token, args.id, args.tenant_id)
+            .await
+            .map_err(to_error_data)?;
         json_result(&project)
     }
 
@@ -2162,6 +2188,7 @@ mod tests {
             "project_use",
             "project_create",
             "project_update",
+            "project_transfer",
             "project_delete",
             "project_init",
             "deployments",
