@@ -129,7 +129,7 @@ fn select_project(config: Config, project_name: Option<String>) -> Result<Config
 /// Words a failed deploy config read for the `SMB_TOKEN` path. A refused token
 /// and a missing app are the two failures a CI job hits after a rotation or a
 /// config typo; anything else keeps the generic message.
-fn deploy_config_error_message(error: &ErrorResponse, app_id: &str) -> String {
+pub(crate) fn deploy_config_error_message(error: &ErrorResponse, app_id: &str) -> String {
     let ErrorResponse::Error { error_code, .. } = error;
     match error_code {
         ErrorCode::Unauthorized => {
