@@ -107,6 +107,15 @@ as `smb --mcp`. What it reads, files included, is sent to the model provider. It
 edits a file, runs a command or uses an smbCloud tool that changes something or can return a
 secret. `smb agent --yolo` turns those prompts off.
 
+When the agent commits its own work, it is told to credit itself:
+
+```
+Co-Authored-By: smbCloud Agent v<version> <noreply@smbcloud.xyz>
+```
+
+The model writes the commit message, so it can miss the line. Ask it to leave the line out if you
+don't want it.
+
 | Variable | Effect |
 |---|---|
 | `SMB_AGENT_PROVIDER` | `onde` or `openai` uses the key from the environment and offers terminal setup instead of the browser sign-in |
