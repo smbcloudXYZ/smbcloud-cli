@@ -442,8 +442,9 @@ const NO_SMBCLOUD_TOOLS_NOTE: &str = "\
     anything in the user's smbCloud account. Say so when asked to, and suggest the matching \
     `smb` command.";
 
-/// The line that credits the agent on a commit it helped write. The address belongs to the
-/// `smbcloud-agent` account on GitHub, which is what links the commit to it.
+/// The line that credits the agent on a commit it helped write. The address is meant for the
+/// `smbcloud-agent` account on GitHub: a forge links the commit to whichever account has
+/// verified it.
 fn co_author_trailer() -> String {
     format!(
         "Co-Authored-By: smb agent v{} <noreply@smbcloud.xyz>",
