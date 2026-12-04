@@ -2,10 +2,23 @@
 //! env file, as opposed to the PM2 ecosystem file Next.js apps use.
 
 use {
-    crate::ui::fail_message,
+    super::{process_deploy::deploy_config_error_message, process_deploy_artifact::env_token},
+    crate::{
+        cli::CommandResult,
+        client,
+        token::get_smb_token::get_smb_token,
+        ui::{fail_message, succeed_message, succeed_symbol},
+    },
     anyhow::{anyhow, Result},
     base64::{engine::general_purpose::STANDARD as BASE64, Engine},
-    std::collections::{BTreeMap, HashMap},
+    smbcloud_network::environment::Environment,
+    smbcloud_networking_project::crud_app_deploy_config::get_app_deploy_config,
+    spinners::{Spinner, Spinners},
+    std::{
+        collections::{BTreeMap, HashMap},
+        io::Write,
+        path::Path,
+    },
 };
 
 /// Set by the deploy and the service definition, so a stored value must not
@@ -46,6 +59,55 @@ fn render(env: &HashMap<String, serde_json::Value>) -> Result<String> {
         content.push_str(&format!("{key}='{value}'\n"));
     }
     Ok(content)
+}
+
+/// `smb env export`: writes an app's console variables to `output` as an env
+/// file (mode 600), for a deploy that does not go through `smb deploy`. Uses
+/// `SMB_TOKEN` when set, so CI can run it with the app's deploy token. Values
+/// go only to the file, never to the terminal.
+pub async fn process_env_export(
+    env: Environment,
+    app_id: &str,
+    output: &Path,
+) -> Result<CommandResult> {
+    let token = match env_token() {
+        Some(token) => token,
+        None => get_smb_token(env)?,
+    };
+    let config = get_app_deploy_config(env, client(), &token, app_id)
+        .await
+        .map_err(|error| anyhow!(fail_message(&deploy_config_error_message(&error, app_id))))?;
+    let content = render(&config.pm2_env.unwrap_or_default())?;
+    write_private(output, &content)?;
+    let count = content.lines().count();
+    Ok(CommandResult {
+        spinner: Spinner::new(Spinners::Hamburger, String::new()),
+        symbol: succeed_symbol(),
+        msg: succeed_message(&format!(
+            "Wrote {count} variable{} to {}.",
+            if count == 1 { "" } else { "s" },
+            output.display()
+        )),
+    })
+}
+
+/// Writes through a temporary file in the same directory, which the tempfile
+/// crate creates with mode 600, so the values never sit in a readable file.
+fn write_private(output: &Path, content: &str) -> Result<()> {
+    let directory = match output.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let mut file = tempfile::NamedTempFile::new_in(directory).map_err(|error| {
+        anyhow!(
+            "Could not create a file in {}: {error}",
+            directory.display()
+        )
+    })?;
+    file.write_all(content.as_bytes())?;
+    file.persist(output)
+        .map_err(|error| anyhow!("Could not write {}: {}", output.display(), error.error))?;
+    Ok(())
 }
 
 /// Shell that writes `$HOME/.smbcloud/env/<app>.env` on the server.
@@ -176,6 +238,19 @@ mod tests {
         let script = write_snippet("api", Some(&map(&[("SECRET", json!("hunter2"))]))).unwrap();
         assert!(!script.contains("hunter2"));
         assert!(!script.contains("SECRET="));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_file_is_private_and_replaces_an_old_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let output = directory.path().join("app.env");
+        std::fs::write(&output, "OLD='1'\n").unwrap();
+        write_private(&output, "A='1'\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&output).unwrap(), "A='1'\n");
+        let mode = std::fs::metadata(&output).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[cfg(unix)]
