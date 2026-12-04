@@ -187,6 +187,7 @@ not a separate MCP-specific shape.
 | `project_use` | `id`, `frontend_app_id` (optional, must belong to the project) | The selected project. Persists the selection (see above). |
 | `project_create` | `name`, `description` (optional) | The created project. Targets the selected tenant, if any. |
 | `project_update` | `id`, `description`, `runner` (optional) | The updated project. The runner is kept when omitted. |
+| `project_transfer` | `id`, `tenant_id` | The project after moving it to that tenant. Members of the old tenant lose access. |
 | `project_delete` | `id` | Confirmation. **Destructive and irreversible.** |
 | `deployments` | `project_id` | A project's deployments. On MCP Apps hosts it also renders a dashboard (see below). |
 | `deployment_show` | `project_id`, `id` | A single deployment. |

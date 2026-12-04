@@ -107,6 +107,18 @@ pub(crate) fn build_project_url_with_id(
     url_builder.build()
 }
 
+pub(crate) fn build_project_transfer_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    id: String,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/projects");
+    url_builder.add_route(id.as_str());
+    url_builder.add_route("transfer");
+    url_builder.build()
+}
+
 pub(crate) fn build_project_deployment_index(
     env: Environment,
     client: (&SmbClient, &str),
