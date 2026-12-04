@@ -110,7 +110,7 @@ secret. `smb agent --yolo` turns those prompts off.
 When the agent commits its own work, it is told to credit itself:
 
 ```
-Co-Authored-By: smb agent v<version> <noreply@smbcloud.xyz>
+Co-Authored-By: smbCloud Agent v<version> <noreply@smbcloud.xyz>
 ```
 
 The model writes the commit message, so it can miss the line. Ask it to leave the line out if you

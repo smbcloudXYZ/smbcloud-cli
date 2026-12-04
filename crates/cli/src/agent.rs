@@ -447,7 +447,7 @@ const NO_SMBCLOUD_TOOLS_NOTE: &str = "\
 /// verified it.
 fn co_author_trailer() -> String {
     format!(
-        "Co-Authored-By: smb agent v{} <noreply@smbcloud.xyz>",
+        "Co-Authored-By: smbCloud Agent v{} <noreply@smbcloud.xyz>",
         env!("CARGO_PKG_VERSION")
     )
 }
@@ -755,7 +755,7 @@ mod tests {
         let prompt = system_prompt(Path::new("/work/app"), &[], false);
 
         assert!(prompt.ends_with(&format!(
-            "\nCo-Authored-By: smb agent v{} <noreply@smbcloud.xyz>",
+            "\nCo-Authored-By: smbCloud Agent v{} <noreply@smbcloud.xyz>",
             env!("CARGO_PKG_VERSION")
         )));
         assert!(prompt.contains("unless the user asks you to leave it out"));
