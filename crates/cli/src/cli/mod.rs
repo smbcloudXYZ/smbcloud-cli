@@ -154,6 +154,29 @@ pub enum Commands {
         display_order = 4
     )]
     Migrate {},
+    #[clap(
+        about = "App environment variables set in the console.",
+        display_order = 5
+    )]
+    Env {
+        #[command(subcommand)]
+        command: EnvCommands,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum EnvCommands {
+    /// Write the app's variables to an env file (mode 600), as KEY='value' lines a
+    /// shell or systemd reads. For deploys that do not run `smb deploy`. Uses
+    /// SMB_TOKEN when set. Values are never printed.
+    Export {
+        /// The app's id (frontend_app_id in .smb/config.toml).
+        #[arg(long)]
+        app: String,
+        /// Where to write the file.
+        #[arg(short, long)]
+        output: std::path::PathBuf,
+    },
 }
 
 /// `smb agent`. With no flags it opens the terminal UI.
