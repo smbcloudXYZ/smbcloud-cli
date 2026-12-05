@@ -676,6 +676,21 @@ struct FrontendAppNewArgs {
     deploy_repo_id: Option<i64>,
 }
 
+fn frontend_app_create(args: FrontendAppNewArgs) -> FrontendAppCreate {
+    let runner: Runner = args.runner.unwrap_or(McpRunner::NodeJs).into();
+    FrontendAppCreate {
+        name: args.name,
+        project_id: args.project_id,
+        app_type: AppType::Web,
+        runner,
+        deployment_method: crate::project::crud_create::deployment_method_for(runner),
+        repository: None,
+        description: None,
+        deploy_repo_id: args.deploy_repo_id,
+        source_path: args.source_path,
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 struct DeployRepoNewArgs {
     /// The project ID to create the deploy repo under.
@@ -1881,25 +1896,10 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppNewArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let runner: Runner = args.runner.unwrap_or(McpRunner::NodeJs).into();
-        let frontend_app = create_frontend_app(
-            self.environment,
-            client(),
-            token,
-            FrontendAppCreate {
-                name: args.name,
-                project_id: args.project_id,
-                app_type: AppType::Web,
-                runner,
-                deployment_method: crate::project::crud_create::deployment_method_for(runner),
-                repository: None,
-                description: None,
-                deploy_repo_id: args.deploy_repo_id,
-                source_path: args.source_path,
-            },
-        )
-        .await
-        .map_err(to_error_data)?;
+        let frontend_app =
+            create_frontend_app(self.environment, client(), token, frontend_app_create(args))
+                .await
+                .map_err(to_error_data)?;
         json_result(&frontend_app)
     }
 
@@ -2481,18 +2481,19 @@ mod tests {
     }
 
     #[test]
-    fn frontend_app_new_args_carry_the_deploy_repo_id() {
-        let with_repo: FrontendAppNewArgs = serde_json::from_value(serde_json::json!({
+    fn frontend_app_new_sends_the_deploy_repo_id() {
+        let payload = |args: serde_json::Value| {
+            frontend_app_create(serde_json::from_value(args).expect("args"))
+        };
+
+        let with_repo = payload(serde_json::json!({
             "project_id": 1,
             "name": "site",
             "deploy_repo_id": 49
-        }))
-        .expect("args with a repo");
+        }));
         assert_eq!(with_repo.deploy_repo_id, Some(49));
 
-        let without: FrontendAppNewArgs =
-            serde_json::from_value(serde_json::json!({ "project_id": 1, "name": "site" }))
-                .expect("args without a repo");
+        let without = payload(serde_json::json!({ "project_id": 1, "name": "site" }));
         assert_eq!(without.deploy_repo_id, None);
     }
 
