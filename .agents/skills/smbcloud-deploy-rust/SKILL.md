@@ -100,6 +100,16 @@ Prerequisites, once per app:
 
 3. Set `process_manager = "systemd"` in `.smb/config.toml`.
 
+## Console environment variables
+
+Each deploy writes the app's console variables to `~/.smbcloud/env/<binary_name>.env` (mode 600) before the restart.
+
+- systemd: the deploy adds the drop-in `<binary_name>.service.d/smbcloud-env.conf`, so console values win over the unit's own `EnvironmentFile=`.
+- nohup: the file is loaded into the new process.
+- A failed check puts the previous file back along with the previous binary.
+- A value with a single quote or a line break stops the deploy before the upload.
+- `NODE_ENV`, `PORT` and `HOSTNAME` are ignored.
+
 ## Cutting over from nohup or a system unit
 
 From a nohup process: stop it (`kill $(pidof <binary>)`), then `systemctl --user enable --now <binary>.service` and confirm `systemctl --user is-active`. Never run both; they fight over the port.
