@@ -2,7 +2,7 @@ use {
     crate::{
         cli::CommandResult,
         client,
-        deploy::known_hosts,
+        deploy::{env_file, known_hosts},
         ui::{fail_message, fail_symbol, succeed_symbol},
     },
     anyhow::{anyhow, Result},
@@ -47,6 +47,9 @@ const OPEN_FILE_LIMIT: u64 = 10_240;
 ///   - `pre_launch` — command run on the server after the upload and before the
 ///     live binary is replaced
 ///
+/// The app's console environment variables are written to an env file on the
+/// server before the restart (see `env_file`).
+///
 /// The binary is uploaded as `<binary>.new`, the live one is kept as
 /// `<binary>.previous`, and a failed check restores it.
 pub async fn process_deploy_rust(env: Environment, config: Config) -> Result<CommandResult> {
@@ -81,6 +84,9 @@ pub async fn process_deploy_rust(env: Environment, config: Config) -> Result<Com
     println!();
     println!("  {}", console::style(&config.name).white().bold());
     println!();
+
+    // Built before anything is uploaded, so an unusable value stops the deploy early.
+    let env_script = env_file::write_snippet(&binary_name, config.project.pm2_env.as_ref())?;
 
     let binary_path = build_local_binary(source, rust_target, &binary_name)?;
 
@@ -285,8 +291,13 @@ pub async fn process_deploy_rust(env: Environment, config: Config) -> Result<Com
         console::style(&binary_name).dim(),
     );
 
-    let deploy_script =
-        build_remote_start_script(remote_path, &binary_name, supervisor, health_url.as_deref());
+    let deploy_script = build_remote_start_script(
+        remote_path,
+        &binary_name,
+        supervisor,
+        health_url.as_deref(),
+        &env_script,
+    );
     let ssh_output = run_remote_script(
         &identity_file_str,
         &known_hosts_file,
@@ -636,6 +647,7 @@ fn build_remote_start_script(
     binary_name: &str,
     supervisor: Supervisor,
     health_url: Option<&str>,
+    env_script: &str,
 ) -> String {
     let mut script = format!(
         r#"set -e
@@ -665,6 +677,10 @@ fi
         binary_name = shell_single_quote(binary_name),
     );
     script.push_str(&restart_section(supervisor));
+    script.push_str(env_script);
+    if supervisor == Supervisor::Systemd {
+        script.push_str(&env_file::systemd_drop_in_snippet(binary_name));
+    }
     script.push_str(&verify_section(supervisor, health_url));
     script.push_str(swap_section());
     script.push_str(
@@ -676,6 +692,7 @@ fi
 
 echo "Error: $PROCESS_NAME failed its check after the restart."
 show_logs
+restore_env
 if [ -f "$PROCESS_NAME.previous" ]; then
     echo "Rolling back to the previous binary..."
     cp -p "$PROCESS_NAME.previous" "$PROCESS_NAME.rollback"
@@ -721,7 +738,14 @@ fn restart_section(supervisor: Supervisor) -> String {
         fi
     fi
     echo "Starting $PROCESS_NAME..."
-    nohup "./$PROCESS_NAME" >> "$APP_PATH/$PROCESS_NAME.log" 2>&1 &
+    (
+        if [ -f "$SMB_ENV_FILE" ]; then
+            set -a
+            . "$SMB_ENV_FILE"
+            set +a
+        fi
+        nohup "./$PROCESS_NAME" >> "$APP_PATH/$PROCESS_NAME.log" 2>&1 &
+    )
 }
 
 "#
@@ -933,7 +957,9 @@ mod tests {
     use super::*;
 
     fn script(supervisor: Supervisor, health_url: Option<&str>) -> String {
-        build_remote_start_script("apps/my-app", "my-app", supervisor, health_url)
+        let env = std::collections::HashMap::from([("A".to_owned(), serde_json::json!("1"))]);
+        let env_script = env_file::write_snippet("my-app", Some(&env)).unwrap();
+        build_remote_start_script("apps/my-app", "my-app", supervisor, health_url, &env_script)
     }
 
     #[test]
@@ -999,6 +1025,23 @@ mod tests {
             assert!(backup < swap && swap < restart, "{supervisor:?}");
             assert!(s.contains("Rolled back"), "{supervisor:?}");
         }
+    }
+
+    #[test]
+    fn env_file_is_in_place_before_the_restart_and_restored_on_failure() {
+        for supervisor in [Supervisor::Nohup, Supervisor::Systemd] {
+            let s = script(supervisor, None);
+            let write = s.find("mv -f \"$SMB_ENV_FILE.new\"").unwrap();
+            let restart = s.find("if restart_service && check_service").unwrap();
+            let restore = s.rfind("\nrestore_env\n").unwrap();
+            let rollback = s.find("Rolling back to the previous binary").unwrap();
+            assert!(write < restart, "{supervisor:?}");
+            assert!(restart < restore && restore < rollback, "{supervisor:?}");
+        }
+        let systemd = script(Supervisor::Systemd, None);
+        assert!(systemd.contains("EnvironmentFile=-%%h/.smbcloud/env/my-app.env"));
+        assert!(systemd.contains("systemctl --user daemon-reload"));
+        assert!(script(Supervisor::Nohup, None).contains(". \"$SMB_ENV_FILE\""));
     }
 
     #[test]
@@ -1069,7 +1112,7 @@ mod tests {
 
     #[test]
     fn binary_name_with_single_quote_is_quoted() {
-        let s = build_remote_start_script("apps/x", "a'b", Supervisor::Nohup, None);
+        let s = build_remote_start_script("apps/x", "a'b", Supervisor::Nohup, None, "");
         assert!(s.contains("PROCESS_NAME='a'\"'\"'b'"));
     }
 
