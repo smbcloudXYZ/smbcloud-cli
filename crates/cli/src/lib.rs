@@ -2,7 +2,6 @@ use smbcloud_networking::smb_client::SmbClient;
 
 pub mod account;
 pub mod agent;
-mod agent_onde_sign_in;
 pub mod ci;
 pub mod cli;
 #[path = "cloud-auth/mod.rs"]

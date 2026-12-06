@@ -6,7 +6,6 @@
 //! the ones `smb --mcp` serves, run as a built-in MCP server.
 
 use {
-    crate::agent_onde_sign_in as sign_in,
     crate::token::{
         clear_smb_token::clear_smb_token, get_smb_token::get_smb_token, is_logged_in::is_logged_in,
     },
@@ -15,16 +14,11 @@ use {
     ed_acp::{
         agent_client_protocol::{
             self as acp,
-            schema::v1::{
-                AuthMethod, AuthMethodAgent, AvailableCommand, CompleteElicitationNotification,
-                CreateElicitationRequest, CreateElicitationResponse, ElicitationAction,
-                ElicitationRequestScope, ElicitationUrlMode, ErrorCode, RequestId,
-            },
-            Client, ConnectionTo,
+            schema::v1::{AuthMethod, AuthMethodAgent, AvailableCommand, ErrorCode},
         },
         ed_mcp::{switched_off, McpToolset, ServerSpec, SharedServer},
-        llm, AgentInfo, AuthCtx, AuthProvider, CommandCtx, LlmConfig, LlmEnv, Profile, PromptCtx,
-        Provider, ServeOptions, SessionCtx, Toolset, WorkspaceTools,
+        llm, AgentInfo, AuthCtx, AuthProvider, CommandCtx, LlmConfig, LlmEnv, OndeSignIn, Profile,
+        PromptCtx, Provider, ServeOptions, SessionCtx, Toolset, WorkspaceTools,
     },
     ed_acp_tui::TuiConfig,
     reqwest::Url,
@@ -49,9 +43,6 @@ pub const INFO: AgentInfo = AgentInfo {
 /// Name of the built-in MCP server; a client-supplied server of this name wins. Also the
 /// `SMB_AGENT_PROVIDER` value and auth method of smbCloud-paid inference.
 const SMBCLOUD: &str = "smbcloud";
-
-/// The id of the browser sign-in method, as the editor sends it in `authenticate`.
-const ONDE_METHOD: &str = "onde";
 
 /// `SharedServer` takes a plain `fn`, so the environment the agent was started with has to
 /// reach [`smbcloud_spec`] through a static.
@@ -194,130 +185,8 @@ fn not_signed_in() -> &'static str {
 
 /// The browser sign-in to Onde Inference, offered to every editor, including those that cannot
 /// run a sign-in in a terminal.
-struct OndeSignIn;
-
-#[async_trait]
-impl AuthProvider for OndeSignIn {
-    fn method(&self) -> AuthMethod {
-        AuthMethod::Agent(
-            AuthMethodAgent::new(ONDE_METHOD, "Sign in with Onde")
-                .description("Opens ondeinference.com in your browser to pick an app."),
-        )
-    }
-
-    fn llm_config(&self) -> Option<LlmConfig> {
-        stored_config()
-    }
-
-    async fn authenticate(&self, ctx: AuthCtx<'_>) -> acp::Result<()> {
-        // A key that works clears the gate without sending anyone to a browser.
-        if let Some(config) = stored_config() {
-            if sign_in::key_is_valid(&config).await {
-                return Ok(());
-            }
-        }
-        let flow = sign_in::begin().map_err(|reason| auth_error(&reason))?;
-        let outcome = if ctx.client_offers_url_elicitation() {
-            sign_in_through_client(ctx.connection, ctx.request_id, flow).await
-        } else {
-            tracing::info!("sign-in: opening {}", flow.authorize_url());
-            if !sign_in::open_browser(flow.authorize_url()) {
-                tracing::warn!("sign-in: no browser could be launched");
-            }
-            sign_in::complete_loopback(flow, store_grant).await
-        };
-        match outcome {
-            Ok(grant) => {
-                tracing::info!("sign-in: connected {}", grant.describe());
-                Ok(())
-            }
-            Err(reason) => Err(auth_error(&reason)),
-        }
-    }
-
-    async fn logout(&self) -> Result<()> {
-        if let Some(dir) = INFO.env.config_dir() {
-            sign_in::forget_in(&dir)?;
-        }
-        Ok(())
-    }
-}
-
-/// Clients such as Zed put their own "Sign-in did not complete:" in front of this.
-fn auth_error(reason: &str) -> acp::Error {
-    let mut message = reason.to_string();
-    if let Some(first) = message.get(..1) {
-        message.replace_range(..1, &first.to_uppercase());
-    }
-    acp::Error::new(
-        ErrorCode::InternalError.into(),
-        format!("{message}. Try again, or run `smb agent --login` in a terminal."),
-    )
-}
-
-fn store_grant(grant: &sign_in::Grant) -> std::result::Result<(), String> {
-    let dir = INFO
-        .env
-        .config_dir()
-        .ok_or("no config directory available")?;
-    sign_in::save_grant_in(&dir, grant, INFO.env.default_model)
-        .map_err(|error| format!("could not store the sign-in: {error}"))
-}
-
-/// The sign-in with the editor showing the page, as a URL elicitation, so the user sees where
-/// they are sent and the editor opens it. Declining ends the sign-in; an editor that fails the
-/// request gets a browser opened from here.
-async fn sign_in_through_client(
-    connection: &ConnectionTo<Client>,
-    request_id: RequestId,
-    flow: sign_in::Flow,
-) -> std::result::Result<sign_in::Grant, String> {
-    let url = flow.authorize_url().to_string();
-    let elicitation_id = sign_in::random_token()?;
-    let ask = connection
-        .send_request(CreateElicitationRequest::new(
-            ElicitationUrlMode::new(
-                ElicitationRequestScope::new(request_id),
-                elicitation_id.clone(),
-                url.clone(),
-            ),
-            "Sign in to Onde Inference in your browser and pick an app for the smbCloud agent.",
-        ))
-        .block_task();
-    let signing_in = sign_in::complete_loopback(flow, store_grant);
-    tokio::pin!(signing_in);
-
-    // The page can be finished before the editor answers.
-    enum First {
-        Answer(acp::Result<CreateElicitationResponse>),
-        SignedIn(std::result::Result<sign_in::Grant, String>),
-    }
-    let first = tokio::select! {
-        answer = ask => First::Answer(answer),
-        result = &mut signing_in => First::SignedIn(result),
-    };
-    let result = match first {
-        First::SignedIn(result) => result,
-        First::Answer(Ok(response)) => match response.action {
-            ElicitationAction::Accept(_) => signing_in.await,
-            _ => Err("the sign-in page was not opened".to_string()),
-        },
-        First::Answer(Err(error)) => {
-            tracing::warn!("sign-in: the editor could not show the page ({error})");
-            if !sign_in::open_browser(&url) {
-                tracing::warn!("sign-in: no browser could be launched");
-            }
-            signing_in.await
-        }
-    };
-    if result.is_ok() {
-        if let Err(error) =
-            connection.send_notification(CompleteElicitationNotification::new(elicitation_id))
-        {
-            tracing::debug!("sign-in: could not tell the editor it finished ({error})");
-        }
-    }
-    result
+fn onde_sign_in() -> OndeSignIn {
+    OndeSignIn::new(INFO).terminal_hint("smb agent --login")
 }
 
 /// The `smb login` session as the agent's sign-in.
@@ -376,7 +245,7 @@ impl Profile for SmbAgent {
 
     fn auth(&self) -> Option<Arc<dyn AuthProvider>> {
         match credentials() {
-            Credentials::SignIn => Some(Arc::new(OndeSignIn)),
+            Credentials::SignIn => Some(Arc::new(onde_sign_in())),
             Credentials::SmbCloud => Some(Arc::new(SmbCloudAuth {
                 environment: self.environment,
             })),
@@ -546,18 +415,7 @@ pub async fn setup() -> Result<()> {
 /// Sign in with Onde Inference in the browser, from a terminal. The URL is printed as well as
 /// opened, for machines where the browser is somewhere else.
 pub async fn login() -> Result<()> {
-    let flow = sign_in::begin().map_err(anyhow::Error::msg)?;
-    let url = flow.authorize_url().to_string();
-    println!("Opening your browser to sign in to Onde Inference.");
-    println!("If it doesn't open, visit:\n\n  {url}\n");
-    if !sign_in::open_browser(&url) {
-        println!("(No browser could be launched from here.)");
-    }
-    println!("Waiting for you to connect an app…");
-    let grant = sign_in::complete_loopback(flow, store_grant)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    println!("Connected {}. The agent is ready.", grant.describe());
+    onde_sign_in().login_in_terminal().await?;
     if credentials() != Credentials::SignIn {
         println!(
             "SMB_AGENT_PROVIDER is set in this shell, so the agent started from it will not use \
@@ -695,18 +553,9 @@ mod tests {
 
     #[test]
     fn the_sign_in_is_a_browser_method_every_editor_can_start() {
-        let method = OndeSignIn.method();
-        assert_eq!(&*method.id().0, ONDE_METHOD);
+        let method = onde_sign_in().method();
+        assert_eq!(&*method.id().0, ed_acp::ONDE_SIGN_IN_METHOD_ID);
         assert!(matches!(method, AuthMethod::Agent(_)));
-    }
-
-    #[test]
-    fn a_failed_sign_in_says_how_to_retry() {
-        let error = auth_error("timed out waiting for the browser");
-        assert!(error
-            .message
-            .starts_with("Timed out waiting for the browser."));
-        assert!(error.message.contains("smb agent --login"));
     }
 
     #[test]
