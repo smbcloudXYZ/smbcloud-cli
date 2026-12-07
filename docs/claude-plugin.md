@@ -7,6 +7,9 @@ reading and sending mail from their smbCloud Mail inboxes and running web
 searches. The same plugin is listed in OpenAI's directory; see
 [One plugin, two directories](./openai-plugin.md#one-plugin-two-directories).
 
+Claude approved the first version in December 2026. It is listed in
+[Claude's plugin directory](https://claude.ai/customize/plugins/id/bd0515d8-8890-41d2-a683-9f4eebbd6834%40anthropic-plugin-directory?via=directory).
+
 The plugin is separate from `smb --mcp`. The hosted server exposes the mail and
 web search tools for now and signs users in with OAuth. The full tool set (projects,
 deployments, tenants, Auth apps) stays in the local `smb --mcp` server, which
