@@ -5,7 +5,8 @@ share. It is listed as **smbCloud** in the Productivity category and bundles
 the hosted MCP server at `https://api.smbcloud.xyz/v1/mcp`, with OAuth sign-in.
 Today the server covers the user's smbCloud Mail inboxes plus web search.
 
-OpenAI approved the first version in November 2026.
+OpenAI approved the first version in November 2026. The listing is at
+<https://chatgpt.com/plugins/plugin_asdk_app_6b076b5ce4508191b14716204db8a61b>.
 
 It is the same plugin as the [Claude plugin](./claude-plugin.md), packaged a
 second time because OpenAI uses its own manifest fields and takes an upload

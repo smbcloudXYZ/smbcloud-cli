@@ -983,9 +983,9 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "ed-acp"
-version = "1.5.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "93d7b16a0501230c85574c4f1b8b9c1fa25fdefcd951f0a9efb201a4f7764831"
+checksum = "40a79c69bdf03e301e91fdfbd5af1b8ca2f24ae11923dbe54e1f13de3d47e06c"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -994,9 +994,11 @@ dependencies = [
  "directories",
  "ed-mcp",
  "futures",
+ "getrandom 0.4.3",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
  "tokio",
  "tokio-util",
  "tracing",
@@ -1006,9 +1008,9 @@ dependencies = [
 
 [[package]]
 name = "ed-acp-testkit"
-version = "1.5.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d24e6fea3efb0b01101b8016509a939926c48358166ac84593067bd7f3b1d27"
+checksum = "380b0b8edae8694f1d7d7434e7e3a1dee0411e8ca58ddb17ff878f230c46ecfc"
 dependencies = [
  "serde_json",
  "tokio",
@@ -1017,9 +1019,9 @@ dependencies = [
 
 [[package]]
 name = "ed-acp-tui"
-version = "1.5.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6533b4fa05c8fd85e036f443e26f9433b8a9d5e53c6c16fe7adfdbc5cda33890"
+checksum = "63bfef342d0471dfa9fc99b673e93fa75824baffec53888651e04f72d413f691"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -1031,9 +1033,9 @@ dependencies = [
 
 [[package]]
 name = "ed-mcp"
-version = "1.5.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92274bb06f9307c3b6c46c6b00c0dc3b9207d4b13d667072d769126081823588"
+checksum = "db1c77aae53689a4be02979dd2df5b31aa9a598f942028b66ef2b4ab538cd03d"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -3715,7 +3717,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 
 [[package]]
 name = "smbcloud-auth"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "log",
  "reqwest 0.12.28",
@@ -3730,7 +3732,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-auth-sdk"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
@@ -3745,7 +3747,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-auth-sdk-py"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "pyo3",
  "pythonize",
@@ -3759,7 +3761,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-auth-sdk-wasm"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "serde-wasm-bindgen",
  "smbcloud-auth-sdk",
@@ -3772,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-cli"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3788,7 +3790,6 @@ dependencies = [
  "ed-acp-testkit",
  "ed-acp-tui",
  "ed-mcp",
- "getrandom 0.3.4",
  "git2",
  "home",
  "indicatif",
@@ -3804,7 +3805,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_repr",
- "sha2 0.10.9",
  "smbcloud-auth",
  "smbcloud-deploy",
  "smbcloud-email-sdk",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-deploy"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "ignore",
@@ -3849,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-email-sdk"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "log",
@@ -3864,7 +3864,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-gresiq"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "native-tls",
  "postgres-native-tls",
@@ -3878,7 +3878,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-gresiq-sdk"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "log",
@@ -3892,7 +3892,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-mail"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -3904,7 +3904,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-model"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "chrono",
  "log",
@@ -3920,7 +3920,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-network"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "clap 4.6.6",
  "log",
@@ -3934,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-networking"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "smbcloud-network",
  "url-builder",
@@ -3942,7 +3942,7 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-networking-project"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3960,11 +3960,11 @@ dependencies = [
 
 [[package]]
 name = "smbcloud-s6n"
-version = "1.3.1"
+version = "1.3.2"
 
 [[package]]
 name = "smbcloud-utils"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "dirs",
@@ -5355,7 +5355,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xcrs"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
