@@ -6,7 +6,7 @@ use {
     crate::{
         cli::CommandResult,
         client,
-        deploy::known_hosts,
+        deploy::{env_file, known_hosts},
         ui::{fail_message, fail_symbol, succeed_message, succeed_symbol},
     },
     anyhow::{anyhow, Result},
@@ -51,19 +51,24 @@ fn package_manager_plan(package_manager: &str) -> Result<PackageManagerPlan> {
 }
 
 /// Shell script run on the server after the upload: install production
-/// dependencies next to the uploaded `dist/`, then restart the app's
-/// `systemctl --user` service.
+/// dependencies next to the uploaded `dist/`, write the console environment
+/// variables, then restart the app's `systemctl --user` service.
 ///
 /// The `@astrojs/node` standalone server leaves its runtime dependencies out of
 /// `dist/server`, and a Linux server cannot reuse a macOS `node_modules`, so
 /// the server installs them itself from the uploaded lockfile.
+///
+/// `env_script` comes from `env_file::write_snippet`. A failed restart puts the
+/// previous env file back, which `Restart=` in the unit then picks up.
 fn remote_script(
     remote_path: &str,
     service: &str,
     install_command: &str,
     port: u16,
+    env_script: &str,
 ) -> Result<String> {
     let restart = restart_stanza(Some("systemd"), port)?;
+    let drop_in = env_file::systemd_drop_in_snippet(service);
     Ok(format!(
         r#"set -e
 source ~/.profile 2>/dev/null || true
@@ -84,6 +89,10 @@ fi
 cd "$APP_PATH"
 echo "Installing production dependencies…"
 {install_command}
+
+{env_script}UNIT="$PM2_APP.service"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+{drop_in}trap '[ $? -eq 0 ] || restore_env' EXIT
 
 {restart}"#
     ))
@@ -108,8 +117,9 @@ echo "Installing production dependencies…"
 ///   2. rsync `dist/`, `package.json`, the lockfile and `pnpm-workspace.yaml`
 ///   3. SSH: install production dependencies, restart the service
 ///
-/// Environment variables (such as secrets) belong to the service on the
-/// server, never to the upload.
+/// Environment variables (such as secrets) never go into the upload. The ones
+/// set in the console are written to `~/.smbcloud/env/<pm2_app>.env`, and a
+/// drop-in points the service at that file.
 pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Result<CommandResult> {
     let source = config.project.source.as_deref().unwrap_or(".");
     let package_manager = config.project.package_manager.as_deref().unwrap_or("pnpm");
@@ -126,6 +136,9 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
             "pm2_app not set in .smb/config.toml. For kind \"astro-ssr\" it names the systemd user service (e.g. pm2_app = \"my-app\")."
         ))
     })?;
+
+    // Built before anything is uploaded, so an unusable value stops the deploy early.
+    let env_script = env_file::write_snippet(service, config.project.pm2_env.as_ref())?;
 
     let source_dir = Path::new(source);
     if !source_dir.exists() {
@@ -338,6 +351,7 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
         service,
         plan.install_command,
         config.project.port.unwrap_or(3000),
+        &env_script,
     )?;
 
     let mut restart_spinner = Spinner::new(
@@ -426,7 +440,10 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{package_manager_plan, remote_script};
+    use {
+        super::{env_file, package_manager_plan, remote_script},
+        std::collections::HashMap,
+    };
 
     #[test]
     fn package_managers_map_to_a_lockfile_and_install() {
@@ -454,6 +471,7 @@ mod tests {
             "example-web",
             "pnpm install --prod --frozen-lockfile",
             3000,
+            "",
         )
         .expect("script builds");
 
@@ -465,5 +483,32 @@ mod tests {
         assert!(script.contains("PM2_APP=\"example-web\""));
         assert!(!script.contains("pm2 "), "no pm2 fallback");
         assert!(!script.contains("sudo"), "no sudo");
+    }
+
+    #[test]
+    fn console_variables_are_in_place_before_the_restart() {
+        let env = HashMap::from([("API_KEY".to_string(), serde_json::json!("value"))]);
+        let env_script = env_file::write_snippet("example-web", Some(&env)).expect("renders");
+        let script = remote_script(
+            "apps/web/example",
+            "example-web",
+            "npm ci --omit=dev",
+            3000,
+            &env_script,
+        )
+        .expect("script builds");
+
+        let write = script
+            .find("mv -f \"$SMB_ENV_FILE.new\"")
+            .expect("writes the env file");
+        let drop_in = script
+            .find("EnvironmentFile=-%%h/.smbcloud/env/example-web.env")
+            .expect("points the unit at it");
+        let restore = script
+            .find("|| restore_env' EXIT")
+            .expect("restores on failure");
+        let restart = script.find("systemctl --user restart").expect("restarts");
+        assert!(write < drop_in && drop_in < restore && restore < restart);
+        assert!(!script.contains("value"), "values travel encoded");
     }
 }
