@@ -510,5 +510,11 @@ mod tests {
         let restart = script.find("systemctl --user restart").expect("restarts");
         assert!(write < drop_in && drop_in < restore && restore < restart);
         assert!(!script.contains("value"), "values travel encoded");
+        // The snippets are spliced in as text, so each has to end its own line.
+        assert!(
+            script.contains("\nUNIT=\"$PM2_APP.service\"\n"),
+            "after the env file"
+        );
+        assert!(script.contains("\ntrap "), "after the drop-in");
     }
 }
