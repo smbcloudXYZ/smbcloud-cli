@@ -1,7 +1,7 @@
 use {
     super::{
         process_deploy_nextjs_ssr::{mark_failed, restart_stanza},
-        resolve_rsync_host,
+        project_rsync_host,
     },
     crate::{
         cli::CommandResult,
@@ -245,8 +245,7 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
     .await
     .ok();
 
-    let rsync_host =
-        resolve_rsync_host(config.project.rsync_host.as_deref(), &config.project.runner)?;
+    let rsync_host = project_rsync_host(&config)?;
 
     let home = dirs::home_dir().ok_or_else(|| anyhow!("Could not determine home directory"))?;
     let identity_file = home.join(".ssh").join(format!("id_{}@smbcloud", user.id));

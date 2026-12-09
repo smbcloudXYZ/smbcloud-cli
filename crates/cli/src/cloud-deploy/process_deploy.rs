@@ -425,7 +425,10 @@ async fn deploy_over_ssh(
             // final line it hands back to `main` to persist.
             let spinner = Spinner::new(
                 spinners::Spinners::Hamburger,
-                succeed_message(&format!("Syncing to {}…", runner.rsync_host())),
+                succeed_message(&format!(
+                    "Syncing to {}…",
+                    crate::deploy::project_rsync_host(&config)?
+                )),
             );
             match transport.ship(std::path::Path::new("."), &smbcloud_deploy::NoopReporter) {
                 Ok(()) => Ok(CommandResult {
