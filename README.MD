@@ -4,7 +4,7 @@
 
 <h1 align="center">smbCloud CLI</h1>
 
-<p align="center"><strong>smbCloud Mail, Auth, Deploy and GresIQ from your terminal, your scripts and your agents.</strong></p>
+<p align="center"><strong>smbCloud for agents and the people who run them.</strong></p>
 
 <p align="center">
   <a href="https://crates.io/crates/smbcloud-cli"><img alt="Crates.io" src="https://img.shields.io/crates/v/smbcloud-cli"></a>
@@ -17,7 +17,7 @@
   <a href="https://github.com/smbcloudXYZ/smbcloud-cli/blob/main/LICENSE"><img alt="Apache-2.0 License" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
 </p>
 
-Every smbCloud capability works without a browser. You reach it through the REST API first, then through `smb`, then through its MCP server, and each one covers the same operations. `smb` is one binary with no runtime to install, so a person at a terminal, a CI job and an AI agent all run the same commands against the same account.
+`smb` is one binary with three ways in: a headless CLI, an MCP server and a coding agent. Through any of them, smbCloud Deploy, Auth, Mail and GresIQ work without a browser. Each capability reaches you through the REST API first, then `smb`, then MCP, and all three cover the same operations. An agent, a CI job and a person at a terminal run the same commands against the same account.
 
 ## Install
 
@@ -29,16 +29,17 @@ cargo install smbcloud-cli
 
 More ways, including .NET, pip, shell, PowerShell and pre-built binaries, are in [docs/install.md](docs/install.md).
 
-## Use it your way
+## Three ways in
 
-- **In the terminal.** `smb login && smb init && smb deploy` takes you from a fresh login to a first deploy. See [interfaces](docs/interfaces.md).
-- **In scripts and CI.** `smb --ci` turns off prompts, so a missing answer fails fast instead of hanging. See [CI mode](docs/ci.md).
-- **With AI agents.** `smb --mcp` serves the [Model Context Protocol](https://modelcontextprotocol.io) over stdio, and it is listed in the MCP Registry as `io.github.smbcloudXYZ/smbcloud-cli`. See [MCP](docs/mcp.md). The hosted smbCloud server is also a [Claude plugin](docs/claude-plugin.md) and an [OpenAI plugin](docs/openai-plugin.md) for ChatGPT and Codex.
-- **For mobile and TV automation.** `smb --mcp --scope automation` exposes Xcode, ControlKit, CoreDevice and adb tools. See [ControlKit](docs/controlkit.md).
+- **Headless.** `smb login && smb init && smb deploy` takes you from a fresh login to a first deploy. `smb --ci` turns prompts off, so a missing answer fails fast instead of hanging a pipeline. See [interfaces](docs/interfaces.md) and [CI mode](docs/ci.md).
+- **MCP tool.** `smb --mcp` serves 50 smbCloud tools over the [Model Context Protocol](https://modelcontextprotocol.io) to Claude, Cursor, Codex or any other MCP client. It is listed in the MCP Registry as `io.github.smbcloudXYZ/smbcloud-cli`, and the hosted server is also a [Claude plugin](docs/claude-plugin.md) and an [OpenAI plugin](docs/openai-plugin.md). See [MCP](docs/mcp.md).
+- **smbCloud Agent.** `smb agent` opens a chat in your terminal that uses the same tools, and asks before it changes anything. `smb agent --acp` serves it to an editor that speaks the Agent Client Protocol, such as Zed. See [the agent](docs/agent.md).
+
+For mobile and TV automation, `smb --mcp --scope automation` exposes Xcode, ControlKit, CoreDevice and adb tools. See [ControlKit](docs/controlkit.md).
 
 ## Docs
 
-[Install](docs/install.md), [interfaces](docs/interfaces.md), [CI](docs/ci.md), [MCP](docs/mcp.md), [MCP Registry](docs/mcp-registry.md), [Claude plugin](docs/claude-plugin.md), [OpenAI plugin](docs/openai-plugin.md), [ControlKit](docs/controlkit.md), [AndroidKit](docs/androidkit.md), [development](docs/development.md). The index is [docs/README.md](docs/README.md).
+[Install](docs/install.md), [interfaces](docs/interfaces.md), [CI](docs/ci.md), [MCP](docs/mcp.md), [agent](docs/agent.md), [MCP Registry](docs/mcp-registry.md), [Claude plugin](docs/claude-plugin.md), [OpenAI plugin](docs/openai-plugin.md), [ControlKit](docs/controlkit.md), [AndroidKit](docs/androidkit.md), [development](docs/development.md). The index is [docs/README.md](docs/README.md).
 
 ## Contributing
 

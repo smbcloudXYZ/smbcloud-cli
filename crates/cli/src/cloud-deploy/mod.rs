@@ -51,6 +51,12 @@ pub(crate) fn rsync_transport(
     Ok(RsyncTransport::new(rsync_host, remote_path, identity_file))
 }
 
+/// The SSH host for this project: its `rsync_host` override when set, else the
+/// runner's default. Every deploy path must get the host from here.
+pub(crate) fn project_rsync_host(config: &Config) -> Result<String> {
+    resolve_rsync_host(config.project.rsync_host.as_deref(), &config.project.runner)
+}
+
 pub(crate) fn resolve_rsync_host(configured_host: Option<&str>, runner: &Runner) -> Result<String> {
     let host = configured_host
         .map(str::to_owned)
@@ -82,5 +88,36 @@ mod tests {
         let result = resolve_rsync_host(Some("example.com"), &Runner::NodeJs);
 
         assert!(result.is_err());
+    }
+
+    fn rust_config(rsync_host: Option<&str>) -> Config {
+        let toml = format!(
+            "name = \"x\"\n[project]\nid = 1\nname = \"x\"\nrunner = {}\nkind = \"rust\"\n{}",
+            Runner::Rust as u8,
+            rsync_host
+                .map(|host| format!("rsync_host = \"{host}\"\n"))
+                .unwrap_or_default()
+        );
+        toml::from_str(&toml).expect("config parses")
+    }
+
+    #[test]
+    fn rust_project_honours_configured_rsync_host() {
+        let host = project_rsync_host(&rust_config(Some("api.smbcloud.xyz")))
+            .expect("pinned host should be accepted");
+
+        assert_eq!(host, "api.smbcloud.xyz");
+    }
+
+    #[test]
+    fn rust_project_without_rsync_host_uses_runner_default() {
+        let host = project_rsync_host(&rust_config(None)).expect("runner host is pinned");
+
+        assert_eq!(host, "api-1.smbcloud.xyz");
+    }
+
+    #[test]
+    fn rust_project_with_unpinned_rsync_host_is_rejected() {
+        assert!(project_rsync_host(&rust_config(Some("example.com"))).is_err());
     }
 }

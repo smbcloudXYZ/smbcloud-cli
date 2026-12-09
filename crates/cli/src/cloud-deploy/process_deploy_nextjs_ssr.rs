@@ -285,6 +285,9 @@ pub async fn process_deploy_nextjs_ssr(env: Environment, config: Config) -> Resu
     let access_token = crate::token::get_smb_token::get_smb_token(env)?;
     let user = me(env, client(), &access_token).await?;
 
+    // Resolved before the build so an unsupported `rsync_host` fails fast.
+    let rsync_host = crate::deploy::project_rsync_host(&config)?;
+
     // ── Step 1: pnpm install --ignore-scripts ────────────────────────────────
 
     let source_dir = std::path::Path::new(source);
@@ -451,9 +454,6 @@ pub async fn process_deploy_nextjs_ssr(env: Environment, config: Config) -> Resu
     //
     // The static and public dirs must sit inside the standalone tree so
     // `node server.js` can find them at runtime.
-
-    let runner = config.project.runner;
-    let rsync_host = runner.rsync_host();
 
     let home = dirs::home_dir().ok_or_else(|| anyhow!("Could not determine home directory"))?;
     let identity_file = home.join(".ssh").join(format!("id_{}@smbcloud", user.id));

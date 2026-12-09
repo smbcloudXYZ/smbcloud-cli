@@ -1,34 +1,19 @@
 {
   "name": "@smbcloud/cli",
-  "version": "1.3.2",
+  "version": "1.4.0",
+  "mcpName": "io.github.smbcloudXYZ/smbcloud-cli",
   "keywords": [
     "smbcloud",
     "cli",
     "smb",
-    "pndk",
-    "smbcloud-cli",
-    "cloud",
-    "smbcloud",
-    "developer",
-    "tools",
-    "web3",
-    "web3js",
-    "web3.js",
-    "web3js",
-    "bitcoin",
-    "btc",
-    "ethereum",
-    "solana",
-    "eth",
-    "sol",
-    "blockchain",
-    "smart-contracts",
-    "dapps",
-    "dapp",
-    "dapp-tools",
-    "dapp-tool",
-    "dapp-toolkit",
-    "dapp-toolkit-cli"
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "agent-client-protocol",
+    "headless",
+    "deploy",
+    "developer-tools"
   ],
   "bin": {
     "smb": "lib/index.js"
@@ -37,7 +22,7 @@
     "lib",
     "README.md"
   ],
-  "description": "A CLI for accessing the smbCloud platform.",
+  "description": "smbCloud for agents and the people who run them: a headless CLI, MCP server and coding agent for Deploy, Auth, Mail and GresIQ.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -58,11 +43,11 @@
     "typescript": "^5.0.0"
   },
   "optionalDependencies": {
-    "@smbcloud/cli-darwin-arm64": "1.3.2",
-    "@smbcloud/cli-darwin-x64": "1.3.2",
-    "@smbcloud/cli-linux-arm64": "1.3.2",
-    "@smbcloud/cli-linux-x64": "1.3.2",
-    "@smbcloud/cli-windows-arm64": "1.3.2",
-    "@smbcloud/cli-windows-x64": "1.3.2"
+    "@smbcloud/cli-darwin-arm64": "1.4.0",
+    "@smbcloud/cli-darwin-x64": "1.4.0",
+    "@smbcloud/cli-linux-arm64": "1.4.0",
+    "@smbcloud/cli-linux-x64": "1.4.0",
+    "@smbcloud/cli-windows-arm64": "1.4.0",
+    "@smbcloud/cli-windows-x64": "1.4.0"
   }
 }
