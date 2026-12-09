@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.smbcloudXYZ/smbcloud-cli",
-  "title": "smbCloud Mail & Auth",
-  "description": "Email infrastructure and authentication for developers: domains, inbox routes, auth apps, deploys.",
+  "title": "smbCloud",
+  "description": "smbCloud tools for agents: deploy apps, manage Auth and Mail, and set up GresIQ databases.",
   "version": "1.3.2",
   "websiteUrl": "https://docs.smbcloud.xyz/developer/cli",
   "icons": [
