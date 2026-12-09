@@ -29,7 +29,11 @@ json=$(jq --arg v "${tag#v}" \
 for entry in "${platforms[@]}"; do
   read -r platform asset <<<"$entry"
   [ -f "$dist/$asset" ] || { echo "missing $asset in $tag" >&2; exit 1; }
-  sha=$(shasum -a 256 "$dist/$asset" | cut -d' ' -f1)
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha=$(sha256sum "$dist/$asset" | cut -d' ' -f1)
+  else
+    sha=$(shasum -a 256 "$dist/$asset" | cut -d' ' -f1)
+  fi
   url="https://github.com/$repo/releases/download/$tag/$asset"
   json=$(jq --arg p "$platform" --arg u "$url" --arg s "$sha" \
     '.distribution.binary[$p].archive = $u | .distribution.binary[$p].sha256 = $s' <<<"$json")
