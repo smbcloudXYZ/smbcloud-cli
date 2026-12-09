@@ -5,7 +5,7 @@
   <br>smbCloud CLI
 </h1>
   <p align="center">
-    smbCloud Mail, Auth, Deploy and GresIQ from your terminal, your scripts and your agents.
+    smbCloud for agents and the people who run them.
     <br />
     <br />
     <a href="https://smbcloud.xyz/">Website</a>

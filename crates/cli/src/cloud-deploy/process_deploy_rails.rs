@@ -35,7 +35,7 @@ use {
 /// Config fields used:
 ///   - `source`       — local sub-project directory (e.g. "backend/musik88-web")
 ///   - `repository`   — bare repo name on the server (e.g. "musik88-production")
-///   - `runner`       — must be `Ruby` (determines git host: api-1.smbcloud.xyz)
+///   - `runner`       — must be `Ruby` (default host: api-1.smbcloud.xyz, see `rsync_host`)
 ///   - `shared_lib`   — optional path to shared lib directory to rsync (e.g. "lib")
 ///   - `compile_cmd`  — optional SSH command to run after rsync (e.g. gem compilation)
 pub async fn process_deploy_rails(env: Environment, config: Config) -> Result<CommandResult> {
@@ -61,8 +61,7 @@ pub async fn process_deploy_rails(env: Environment, config: Config) -> Result<Co
 
     let access_token = crate::token::get_smb_token::get_smb_token(env)?;
     let user = me(env, client(), &access_token).await?;
-    let runner = config.project.runner;
-    let rsync_host = runner.rsync_host();
+    let rsync_host = crate::deploy::project_rsync_host(&config)?;
 
     let home = dirs::home_dir().ok_or_else(|| anyhow!("Could not determine home directory"))?;
     let identity_file = home.join(".ssh").join(format!("id_{}@smbcloud", user.id));
@@ -215,7 +214,7 @@ source ~/.bashrc 2>/dev/null || true
     //
     // The temporary .git directory is cleaned up after the push.
 
-    let git_host = runner.git_host();
+    let git_host = format!("git@{}", rsync_host);
     let remote_url = format!("{}:{}.git", git_host, repository);
 
     let mut push_spinner = Spinner::new(
