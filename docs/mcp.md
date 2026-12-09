@@ -6,7 +6,7 @@ MCP-capable client) can deploy apps, send email and manage your smbCloud
 projects, tenants, Mail apps and Auth apps without you leaving the chat to run
 `smb` commands by hand. Start it with `smb --mcp`; it speaks standard MCP over
 stdio and exposes 50 tools covering the account, project, deploy, tenant, Flags,
-Run, Mail, and Auth surfaces.
+Run, GresIQ, Mail, and Auth surfaces.
 
 Don't have an assistant to connect? `smb agent` is the same tool set with an
 agent attached; see [The smbCloud Agent](./agent.md).

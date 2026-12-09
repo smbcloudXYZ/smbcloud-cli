@@ -52,7 +52,7 @@ dialog under `--tui`; in the headless interface they ask inline instead.
 `smb --mcp` starts an MCP (Model Context Protocol) server that speaks
 JSON-RPC over stdio. Instead of running a single command and exiting, it stays
 up and exposes smbCloud operations — 50 tools spanning the account, project,
-deploy, tenant, Flags, Run, Mail, and Auth surfaces — as MCP **tools** that an MCP-capable client
+deploy, tenant, Flags, Run, GresIQ, Mail, and Auth surfaces — as MCP **tools** that an MCP-capable client
 (Claude Desktop, Claude Code, Cursor, or any other assistant/agent) can call.
 The subcommand is ignored in this mode.
 
