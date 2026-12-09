@@ -1,14 +1,15 @@
-# Interfaces: headless, TUI, and MCP
+# Interfaces: headless, TUI, MCP and agent
 
-`smb` presents through one of three interfaces, chosen at runtime. The default
+`smb` presents through one of four interfaces, chosen at runtime. The default
 is **headless** — plain, line-based text that works the same in a terminal, a
-pipe, or a script. Two global flags switch interface:
+pipe, or a script. Two global flags and one subcommand switch interface:
 
 | Flag | Interface | What it does |
 |---|---|---|
 | _(none)_ | **Headless** (default) | Plain-text output. Interactive prompts still appear on a TTY unless `--ci` is set. No full-screen takeover. |
 | `--tui` | **TUI** | Full-screen interactive views (`ratatui`) for the read commands. |
 | `--mcp` | **MCP** | Runs as a Model Context Protocol server over stdio instead of a one-shot command. Implies non-interactive. |
+| `smb agent` | **Agent** | Chat with the smbCloud Agent in your terminal, or serve it to an editor with `--acp`. It uses the same tools as `--mcp`. |
 
 `--tui` and `--mcp` are mutually exclusive. The `--ci` flag is orthogonal: it
 forces non-interactive behavior (see
@@ -50,8 +51,8 @@ dialog under `--tui`; in the headless interface they ask inline instead.
 
 `smb --mcp` starts an MCP (Model Context Protocol) server that speaks
 JSON-RPC over stdio. Instead of running a single command and exiting, it stays
-up and exposes smbCloud operations — 41 tools spanning accounts, projects,
-tenants, Mail, and Auth — as MCP **tools** that an MCP-capable client
+up and exposes smbCloud operations — 50 tools spanning the account, project,
+deploy, tenant, Flags, Run, GresIQ, Mail, and Auth surfaces — as MCP **tools** that an MCP-capable client
 (Claude Desktop, Claude Code, Cursor, or any other assistant/agent) can call.
 The subcommand is ignored in this mode.
 
@@ -68,3 +69,10 @@ prompt.
 For the client setup guide and the full tool reference, see
 [MCP Server](./mcp.md). For running native Apple-platform runners, see
 [ControlKit runners](./controlkit.md).
+
+## Agent (`smb agent`)
+
+`smb agent` is the smbCloud Agent: a chat in your terminal that can edit files,
+run commands and call the same smbCloud tools `--mcp` serves, and asks before it
+changes anything. `smb agent --acp` serves it to an ACP editor over stdio. It
+needs a model provider; see [The smbCloud Agent](./agent.md).
