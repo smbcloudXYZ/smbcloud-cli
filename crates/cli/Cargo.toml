@@ -3,11 +3,11 @@ name = "smbcloud-cli"
 version = "1.3.2"
 edition = "2021"
 authors = ["Seto Elkahfi <seto@smbcloud.xyz>"]
-description = "smbCloud command line interface."
+description = "smbCloud for agents and the people who run them: a headless CLI, MCP server and coding agent for Deploy, Auth, Mail and GresIQ."
 license = "Apache-2.0"
 repository = "https://github.com/smbcloudXYZ/smbcloud-cli"
 documentation = "https://smbcloud.xyz/posts"
-keywords = ["cli", "cloud", "web2", "web3", "smbcloud"]
+keywords = ["cli", "cloud", "mcp", "ai-agents", "smbcloud"]
 categories = [
     "command-line-utilities",
     "command-line-interface",
