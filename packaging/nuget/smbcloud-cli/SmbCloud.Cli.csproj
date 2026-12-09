@@ -7,15 +7,15 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>smb</ToolCommandName>
     <PackageId>SmbCloud.Cli</PackageId>
-    <PackageVersion>1.3.2</PackageVersion>
+    <PackageVersion>1.4.0</PackageVersion>
     <Version>$(PackageVersion)</Version>
     <Authors>Seto Elkahfi</Authors>
-    <Description>smbCloud command line interface.</Description>
+    <Description>smbCloud for agents and the people who run them: a headless CLI, MCP server and coding agent for Deploy, Auth, Mail and GresIQ.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://smbcloud.xyz/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/smbcloudXYZ/smbcloud-cli</RepositoryUrl>
-    <PackageTags>cli;smbcloud;cloud;deployment;developer-tools;dotnet-tool</PackageTags>
+    <PackageTags>cli;smbcloud;cloud;deployment;mcp;ai-agents;developer-tools;dotnet-tool</PackageTags>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
   </PropertyGroup>
 
