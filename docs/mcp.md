@@ -1,12 +1,15 @@
 # MCP Server
 
 The smbCloud CLI can run as a **Model Context Protocol (MCP) server**, so an AI
-assistant or agent — Claude Desktop, Claude Code, Cursor, or any other
-MCP-capable client — can send transactional email and manage your smbCloud
-projects, tenants, Mail apps, and Auth apps directly, without you leaving the
-chat to run `smb` commands by hand.
-Start it with `smb --mcp`; it speaks standard MCP over stdio and exposes 47
-tools covering the account, project, deploy, tenant, Flags, Run, Mail, and Auth surfaces.
+assistant or agent (Claude Desktop, Claude Code, Cursor, Codex, or any other
+MCP-capable client) can deploy apps, send email and manage your smbCloud
+projects, tenants, Mail apps and Auth apps without you leaving the chat to run
+`smb` commands by hand. Start it with `smb --mcp`; it speaks standard MCP over
+stdio and exposes 50 tools covering the account, project, deploy, tenant, Flags,
+Run, GresIQ, Mail, and Auth surfaces.
+
+Don't have an assistant to connect? `smb agent` is the same tool set with an
+agent attached; see [The smbCloud Agent](./agent.md).
 
 Cross-platform mobile and TV app testing is exposed as a separate, focused MCP
 profile through `xcrs --mcp` or `smb --mcp --scope automation`. Keeping cloud
