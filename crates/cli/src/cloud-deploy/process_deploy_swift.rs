@@ -83,8 +83,7 @@ pub async fn process_deploy_swift(env: Environment, config: Config) -> Result<Co
 
     let access_token = crate::token::get_smb_token::get_smb_token(env)?;
     let user = me(env, client(), &access_token).await?;
-    let runner = config.project.runner;
-    let rsync_host = runner.rsync_host();
+    let rsync_host = crate::deploy::project_rsync_host(&config)?;
 
     let deploy_ref = git2::Repository::discover(source)
         .ok()
