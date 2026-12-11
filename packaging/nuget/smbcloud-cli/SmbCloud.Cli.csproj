@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>smb</ToolCommandName>
     <PackageId>SmbCloud.Cli</PackageId>
-    <PackageVersion>1.4.0</PackageVersion>
+    <PackageVersion>1.4.1</PackageVersion>
     <Version>$(PackageVersion)</Version>
     <Authors>Seto Elkahfi</Authors>
     <Description>smbCloud for agents and the people who run them: a headless CLI, MCP server and coding agent for Deploy, Auth, Mail and GresIQ.</Description>

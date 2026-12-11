@@ -1,6 +1,6 @@
 {
   "name": "@smbcloud/cli",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "mcpName": "io.github.smbcloudXYZ/smbcloud-cli",
   "keywords": [
     "smbcloud",
@@ -43,11 +43,11 @@
     "typescript": "^5.0.0"
   },
   "optionalDependencies": {
-    "@smbcloud/cli-darwin-arm64": "1.4.0",
-    "@smbcloud/cli-darwin-x64": "1.4.0",
-    "@smbcloud/cli-linux-arm64": "1.4.0",
-    "@smbcloud/cli-linux-x64": "1.4.0",
-    "@smbcloud/cli-windows-arm64": "1.4.0",
-    "@smbcloud/cli-windows-x64": "1.4.0"
+    "@smbcloud/cli-darwin-arm64": "1.4.1",
+    "@smbcloud/cli-darwin-x64": "1.4.1",
+    "@smbcloud/cli-linux-arm64": "1.4.1",
+    "@smbcloud/cli-linux-x64": "1.4.1",
+    "@smbcloud/cli-windows-arm64": "1.4.1",
+    "@smbcloud/cli-windows-x64": "1.4.1"
   }
 }

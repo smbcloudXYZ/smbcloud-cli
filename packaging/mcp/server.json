@@ -3,7 +3,7 @@
   "name": "io.github.smbcloudXYZ/smbcloud-cli",
   "title": "smbCloud",
   "description": "smbCloud tools for agents: deploy apps, manage Auth and Mail, and create GresIQ apps.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "websiteUrl": "https://docs.smbcloud.xyz/developer/cli",
   "icons": [
     {
@@ -30,7 +30,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@smbcloud/cli",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
@@ -57,7 +57,7 @@
       "registryType": "nuget",
       "registryBaseUrl": "https://api.nuget.org/v3/index.json",
       "identifier": "SmbCloud.Cli",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"
