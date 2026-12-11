@@ -17,9 +17,10 @@ use {
     spinners::{Spinner, Spinners},
     std::{
         io::Write,
+        path::Path,
         process::{Command, Stdio},
     },
-    tempfile::NamedTempFile,
+    tempfile::{NamedTempFile, TempDir},
 };
 
 /// Deploys a Ruby on Rails sub-project from a monorepo.
@@ -28,7 +29,7 @@ use {
 ///
 ///   1. rsync shared `lib/` directory to the server (e.g. Rust-based gems)
 ///   2. SSH: compile native gem extensions on the server
-///   3. git init inside the sub-project directory, commit all files,
+///   3. commit the sub-project's files in a throwaway git directory and
 ///      force-push to the server's bare repo (triggers post-receive deploy)
 ///   4. Record deployment status via the API
 ///
@@ -233,52 +234,7 @@ source ~/.bashrc 2>/dev/null || true
 
     let git_ssh_command = build_ssh_command(&identity_file_str, &known_hosts_file);
 
-    // Helper to run a git command in the source directory with our SSH config.
-    let run_git = |args: &[&str]| -> Result<()> {
-        let output = Command::new("git")
-            .args(args)
-            .current_dir(source)
-            .env("GIT_SSH_COMMAND", &git_ssh_command)
-            .output()
-            .map_err(|e| anyhow!("Failed to run git {}: {}", args.join(" "), e))?;
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(anyhow!("git {} failed: {}", args.join(" "), stderr.trim()));
-        }
-        Ok(())
-    };
-
-    // Check if the source directory is already a git repo (it shouldn't be —
-    // it's a subdirectory of the monorepo). If a .git exists, it's leftover
-    // from a previous deploy; remove it to start clean.
-    let sub_git_dir = source_dir.join(".git");
-    if sub_git_dir.exists() {
-        std::fs::remove_dir_all(&sub_git_dir)
-            .map_err(|e| anyhow!("Failed to remove leftover .git in '{}': {}", source, e))?;
-    }
-
-    let push_result = (|| -> Result<()> {
-        run_git(&["init", "-b", "main"])?;
-        run_git(&["add", "."])?;
-        run_git(&[
-            "-c",
-            "user.email=deploy@smbcloud.xyz",
-            "-c",
-            "user.name=smb-deploy",
-            "commit",
-            "-m",
-            "Deploy to production",
-        ])?;
-        run_git(&["remote", "add", "smbcloud", &remote_url])?;
-        run_git(&["push", "--set-upstream", "smbcloud", "main", "--force"])?;
-        Ok(())
-    })();
-
-    // Always clean up the temporary .git directory, even if the push failed.
-    if sub_git_dir.exists() {
-        let _ = std::fs::remove_dir_all(&sub_git_dir);
-    }
+    let push_result = push_source(source_dir, &remote_url, &git_ssh_command);
 
     drop(known_hosts_file);
 
@@ -327,6 +283,54 @@ source ~/.bashrc 2>/dev/null || true
         symbol: succeed_symbol(),
         msg: succeed_message("Deployment complete."),
     })
+}
+
+/// Commits everything in `source` and force-pushes it to `remote_url` as `main`.
+///
+/// The git directory is a temporary one outside `source`, so a repository that
+/// already lives there (`source = "."`) is never touched. `.gitignore` files
+/// under `source` still apply.
+fn push_source(source: &Path, remote_url: &str, git_ssh_command: &str) -> Result<()> {
+    let scratch =
+        TempDir::new().map_err(|e| anyhow!("Failed to create temp git directory: {}", e))?;
+    let git_dir = scratch.path().join("deploy.git");
+
+    let run_git = |args: &[&str]| -> Result<()> {
+        let output = Command::new("git")
+            .arg("--git-dir")
+            .arg(&git_dir)
+            .args(["--work-tree", "."])
+            .args(args)
+            .current_dir(source)
+            // Set when `smb` runs from a git hook, and would point at the user's index.
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_OBJECT_DIRECTORY")
+            .env("GIT_SSH_COMMAND", git_ssh_command)
+            .output()
+            .map_err(|e| anyhow!("Failed to run git {}: {}", args.join(" "), e))?;
+
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(anyhow!("git {} failed: {}", args.join(" "), stderr.trim()));
+        }
+        Ok(())
+    };
+
+    run_git(&["init", "-b", "main"])?;
+    run_git(&["add", "."])?;
+    run_git(&[
+        "-c",
+        "user.email=deploy@smbcloud.xyz",
+        "-c",
+        "user.name=smb-deploy",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "Deploy to production",
+    ])?;
+    run_git(&["remote", "add", "smbcloud", remote_url])?;
+    run_git(&["push", "--set-upstream", "smbcloud", "main", "--force"])
 }
 
 /// Build the SSH command string used for rsync's `-e` flag.
@@ -390,5 +394,85 @@ async fn mark_failed(
             },
         )
         .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .args([
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "user.name=test",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    fn pushed_files(remote: &Path) -> Vec<String> {
+        git(remote, &["ls-tree", "-r", "--name-only", "main"])
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// A project repository with one commit, and an empty bare remote.
+    fn project() -> (TempDir, TempDir) {
+        let project = TempDir::new().unwrap();
+        let root = project.path();
+        fs::create_dir(root.join("web")).unwrap();
+        fs::write(root.join("README.md"), "hello").unwrap();
+        fs::write(root.join("web/app.rb"), "puts 1").unwrap();
+        fs::write(root.join("web/.gitignore"), "secret.key\n").unwrap();
+        fs::write(root.join("web/secret.key"), "s").unwrap();
+        git(root, &["init", "-b", "main"]);
+        git(root, &["add", "."]);
+        git(root, &["commit", "-m", "first"]);
+
+        let remote = TempDir::new().unwrap();
+        git(remote.path(), &["init", "--bare", "-b", "main"]);
+        (project, remote)
+    }
+
+    #[test]
+    fn repository_root_as_source_keeps_its_git_directory() {
+        let (project, remote) = project();
+        let head = git(project.path(), &["rev-parse", "HEAD"]);
+
+        push_source(project.path(), remote.path().to_str().unwrap(), "ssh").unwrap();
+
+        assert_eq!(git(project.path(), &["rev-parse", "HEAD"]), head);
+        assert_eq!(git(project.path(), &["status", "--porcelain"]), "");
+        assert_eq!(git(project.path(), &["remote"]), "");
+        assert_eq!(
+            pushed_files(remote.path()),
+            ["README.md", "web/.gitignore", "web/app.rb"]
+        );
+    }
+
+    #[test]
+    fn sub_directory_source_pushes_only_that_directory() {
+        let (project, remote) = project();
+        let web = project.path().join("web");
+
+        push_source(&web, remote.path().to_str().unwrap(), "ssh").unwrap();
+
+        assert!(!web.join(".git").exists());
+        assert_eq!(pushed_files(remote.path()), [".gitignore", "app.rb"]);
     }
 }
