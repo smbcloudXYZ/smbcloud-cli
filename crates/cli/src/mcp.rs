@@ -2509,7 +2509,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 17] = [
+        const READ_ONLY: [&str; 18] = [
             "deployment_show",
             "deployments",
             "flags_get",
@@ -2522,6 +2522,7 @@ mod tests {
             "mail_message_show",
             "mail_show",
             "me",
+            "payment_method_list",
             "project_list",
             "project_show",
             "run_runners_list",
