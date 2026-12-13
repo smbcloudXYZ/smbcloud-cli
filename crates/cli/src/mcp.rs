@@ -381,6 +381,20 @@ struct TenantDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct TenantPaymentMethodsArgs {
+    /// The tenant ID whose saved payment methods to list.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantPaymentMethodArgs {
+    /// The tenant ID.
+    id: String,
+    /// The payment method ID, from `payment_method_list`.
+    method: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct TenantUseArgs {
     /// The tenant ID to select for this session. Project creation and other
     /// tenant-scoped operations default to this tenant instead of the
@@ -1406,6 +1420,74 @@ impl SmbMcpServer {
                 .await
                 .map_err(to_error_data)?;
         json_result(&runner)
+    }
+
+    #[tool(
+        description = "List a tenant's saved payment methods (card, Link, PayPal) as JSON, \
+                       with the default marked. Owners and admins only. Adding a payment \
+                       method needs the web console: card details are never handled here.",
+        annotations(read_only_hint = true)
+    )]
+    async fn payment_method_list(
+        &self,
+        Parameters(args): Parameters<TenantPaymentMethodsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let methods = crate::tenant::tenant_client::get_payment_methods(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&methods)
+    }
+
+    #[tool(
+        description = "Make a saved payment method the tenant's default. New charges and \
+                       the tenant's active subscriptions use it from now on. Owners and \
+                       admins only.",
+        annotations(destructive_hint = true)
+    )]
+    async fn payment_method_set_default(
+        &self,
+        Parameters(args): Parameters<TenantPaymentMethodArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::tenant::tenant_client::set_default_payment_method(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.method,
+        )
+        .await
+        .map_err(to_error_data)?;
+        text_result("Default payment method updated.")
+    }
+
+    #[tool(
+        description = "Remove a saved payment method from a tenant. This is destructive: \
+                       the method can only be added back through the web console. Owners \
+                       and admins only.",
+        annotations(destructive_hint = true)
+    )]
+    async fn payment_method_remove(
+        &self,
+        Parameters(args): Parameters<TenantPaymentMethodArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::tenant::tenant_client::delete_payment_method(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.method,
+        )
+        .await
+        .map_err(to_error_data)?;
+        text_result("Payment method removed.")
     }
 
     #[tool(

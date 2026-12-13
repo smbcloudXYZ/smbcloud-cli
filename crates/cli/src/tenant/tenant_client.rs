@@ -1,11 +1,15 @@
 use crate::tenant::{
     request::request_empty,
-    url_builder::{build_tenant_url, build_tenants_url},
+    url_builder::{
+        build_payment_method_default_url, build_payment_method_url, build_payment_methods_url,
+        build_tenant_url, build_tenants_url,
+    },
 };
 use reqwest::Client;
 use serde::Serialize;
 use smbcloud_model::{
     error_codes::ErrorResponse,
+    payment_method::{PaymentMethod, PaymentMethodList, PaymentMethodRef},
     tenant::{Tenant, TenantCreate, TenantUpdate},
 };
 use smbcloud_network::{environment::Environment, network::request};
@@ -81,4 +85,56 @@ pub async fn delete_tenant(
         .header("Authorization", access_token)
         .header("User-agent", SMB_USER_AGENT);
     request_empty(builder).await
+}
+
+pub async fn get_payment_methods(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<Vec<PaymentMethod>, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_payment_methods_url(env, client, &tenant_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    let list: PaymentMethodList = request(builder).await?;
+    Ok(list.payment_methods)
+}
+
+pub async fn set_default_payment_method(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    payment_method_id: String,
+) -> Result<PaymentMethodRef, ErrorResponse> {
+    let builder = Client::new()
+        .post(build_payment_method_default_url(
+            env,
+            client,
+            &tenant_id,
+            &payment_method_id,
+        ))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+pub async fn delete_payment_method(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    payment_method_id: String,
+) -> Result<PaymentMethodRef, ErrorResponse> {
+    let builder = Client::new()
+        .delete(build_payment_method_url(
+            env,
+            client,
+            &tenant_id,
+            &payment_method_id,
+        ))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
 }
