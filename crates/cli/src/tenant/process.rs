@@ -3,12 +3,17 @@ use crate::{
     client,
     tenant::{
         cli::Commands,
-        render::{print_tenant_detail, print_tenants},
-        tenant_client::{create_tenant, delete_tenant, get_tenant, get_tenants, update_tenant},
+        render::{print_payment_methods, print_tenant_detail, print_tenants},
+        tenant_client::{
+            create_tenant, delete_payment_method, delete_tenant, get_payment_methods, get_tenant,
+            get_tenants, set_default_payment_method, update_tenant,
+        },
     },
     token::get_smb_token::get_smb_token,
     ui::{
-        fail_message, fail_symbol, prompt::confirm_delete_double, succeed_message, succeed_symbol,
+        fail_message, fail_symbol,
+        prompt::{confirm_delete, confirm_delete_double},
+        succeed_message, succeed_symbol,
     },
 };
 use anyhow::{anyhow, Result};
@@ -23,8 +28,78 @@ pub async fn process_tenant(env: Environment, commands: Commands) -> Result<Comm
         Commands::New { name } => process_tenant_new(env, name).await,
         Commands::Update { id, name } => process_tenant_update(env, id, name).await,
         Commands::Delete { id } => process_tenant_delete(env, id).await,
+        Commands::PaymentMethods { id } => process_payment_methods(env, id).await,
+        Commands::PaymentMethodDefault { id, method } => {
+            process_payment_method_default(env, id, method).await
+        }
+        Commands::PaymentMethodRemove { id, method } => {
+            process_payment_method_remove(env, id, method).await
+        }
         Commands::Use { id } => process_tenant_use(env, id).await,
     }
+}
+
+async fn process_payment_methods(env: Environment, id: String) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let mut spinner = loading_spinner("Loading payment methods");
+
+    let methods = get_payment_methods(env, client(), access_token, tenant_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
+    print_payment_methods(&methods);
+
+    Ok(done_result(if methods.is_empty() {
+        "No payment methods. Add one from Account > Billing in the web console."
+    } else {
+        "Done."
+    }))
+}
+
+async fn process_payment_method_default(
+    env: Environment,
+    id: String,
+    method: String,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let method_id = normalize_required("Payment method id", method)?;
+    let mut spinner = loading_spinner("Updating default payment method");
+
+    set_default_payment_method(env, client(), access_token, tenant_id, method_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Updated."));
+    Ok(done_result("Default payment method updated."))
+}
+
+async fn process_payment_method_remove(
+    env: Environment,
+    id: String,
+    method: String,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let method_id = normalize_required("Payment method id", method)?;
+
+    let confirmed = confirm_delete(
+        "Payment method removal",
+        &format!("Remove payment method {method_id} from this tenant?"),
+    )?;
+    if !confirmed {
+        return Ok(done_result("Cancelled."));
+    }
+
+    let mut spinner = loading_spinner("Removing payment method");
+    delete_payment_method(env, client(), access_token, tenant_id, method_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Removed."));
+    Ok(done_result("Payment method removed."))
 }
 
 async fn process_tenant_list(env: Environment) -> Result<CommandResult> {
