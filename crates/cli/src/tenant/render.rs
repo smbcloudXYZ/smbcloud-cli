@@ -1,5 +1,5 @@
 use console::style;
-use smbcloud_model::tenant::Tenant;
+use smbcloud_model::{payment_method::PaymentMethod, tenant::Tenant};
 
 fn print_heading(title: &str) {
     println!("\n{}", style(title).bold().underlined());
@@ -47,4 +47,72 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
         );
     }
     print_field("Created at", tenant.created_at.to_rfc3339());
+}
+
+pub(crate) fn print_payment_methods(methods: &[PaymentMethod]) {
+    print_heading("Payment methods");
+
+    if methods.is_empty() {
+        println!("No payment methods.");
+        return;
+    }
+
+    for method in methods {
+        let marker = if method.is_default { "*" } else { " " };
+        println!(
+            "{}{} {} {}",
+            marker,
+            method.id,
+            style(&method.kind).bold(),
+            describe_payment_method(method)
+        );
+    }
+    println!("\n* default. Add a payment method from Account > Billing in the web console.");
+}
+
+fn describe_payment_method(method: &PaymentMethod) -> String {
+    match (&method.brand, &method.last4) {
+        (Some(brand), Some(last4)) => {
+            let expiry = match (method.exp_month, method.exp_year) {
+                (Some(month), Some(year)) => format!(" exp {month:02}/{year}"),
+                _ => String::new(),
+            };
+            format!("{brand} ending {last4}{expiry}")
+        }
+        _ => method.email.clone().unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn method(brand: Option<&str>, last4: Option<&str>, email: Option<&str>) -> PaymentMethod {
+        PaymentMethod {
+            id: "pm_1".into(),
+            kind: "card".into(),
+            is_default: false,
+            brand: brand.map(Into::into),
+            last4: last4.map(Into::into),
+            exp_month: Some(4),
+            exp_year: Some(2030),
+            email: email.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn describes_a_card_with_expiry() {
+        assert_eq!(
+            describe_payment_method(&method(Some("visa"), Some("4242"), None)),
+            "visa ending 4242 exp 04/2030"
+        );
+    }
+
+    #[test]
+    fn describes_paypal_and_link_by_email() {
+        assert_eq!(
+            describe_payment_method(&method(None, None, Some("a@example.com"))),
+            "a@example.com"
+        );
+    }
 }
