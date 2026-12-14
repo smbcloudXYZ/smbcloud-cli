@@ -11,6 +11,7 @@ pub mod gresiq;
 pub mod login;
 pub mod mail;
 pub mod oauth;
+pub mod payment_method;
 pub mod project;
 pub mod repository;
 pub mod reset_password_response;
