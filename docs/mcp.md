@@ -272,7 +272,7 @@ tenant is bootstrapped on signup and isn't user-managed.
 | `payment_method_list` | `id` | The tenant's saved payment methods (card, Link, PayPal), default marked. Adding one is web-console only. |
 | `payment_method_set_default` | `id`, `method` | Confirmation. Changes which method new charges use. |
 | `payment_method_remove` | `id`, `method` | Confirmation. **Destructive**: the method can only be re-added in the web console. |
-| `deploy_plan` | `id` | The tenant's Deploy plan as JSON: tier (0 hobby, 1 pro, 2 team, 3 enterprise, 4 first party), app limit (`null` is unlimited), apps used, and whether managed sites and custom domains are included. |
+| `deploy_plan` | `id` | The tenant's Deploy plan as JSON: tier (0 hobby, 1 pro, 2 team, 3 enterprise, 4 first party), app limit (`null` is unlimited), apps used, whether managed sites and custom domains are included, and whether a payment method is saved (on the free plan that turns managed sites on). |
 | `deploy_upgrade` | `id`, `plan` (`pro` or `team`) | `{url}` of a checkout to open in a browser, with a 14-day trial. Nothing is charged until the page is finished. Owners and admins only. |
 | `billing_portal` | `id` | `{url}` of the billing portal, where the person changes plans, reads invoices or cancels. Owners and admins only. |
 | `tenant_delete` | `id` | Confirmation. **Destructive and irreversible** — cascades to every project, Mail app, and Auth app the tenant owns. |
