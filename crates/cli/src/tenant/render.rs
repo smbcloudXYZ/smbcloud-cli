@@ -1,5 +1,5 @@
 use console::style;
-use smbcloud_model::{payment_method::PaymentMethod, tenant::Tenant};
+use smbcloud_model::{deploy_plan::DeployPlan, payment_method::PaymentMethod, tenant::Tenant};
 
 fn print_heading(title: &str) {
     println!("\n{}", style(title).bold().underlined());
@@ -47,6 +47,28 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
         );
     }
     print_field("Created at", tenant.created_at.to_rfc3339());
+}
+
+pub(crate) fn print_deploy_plan(plan: &DeployPlan) {
+    print_heading("Deploy plan");
+    print_field("Plan", plan.tier.to_string());
+    let limit = plan
+        .app_limit
+        .map_or("unlimited".to_string(), |limit| limit.to_string());
+    print_field("Apps", format!("{} of {limit}", plan.apps_used));
+    print_field("Managed sites", yes_no(plan.hosted_sites));
+    print_field("Custom domains", yes_no(plan.custom_domains));
+    if let Some(status) = &plan.subscription_status {
+        print_field("Subscription", status);
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value {
+        "included"
+    } else {
+        "not included"
+    }
 }
 
 pub(crate) fn print_payment_methods(methods: &[PaymentMethod]) {

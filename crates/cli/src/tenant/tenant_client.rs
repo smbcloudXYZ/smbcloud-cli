@@ -1,6 +1,7 @@
 use crate::tenant::{
     request::request_empty,
     url_builder::{
+        build_billing_portal_url, build_deploy_checkout_url, build_deploy_plan_url,
         build_payment_method_default_url, build_payment_method_url, build_payment_methods_url,
         build_tenant_url, build_tenants_url,
     },
@@ -8,6 +9,7 @@ use crate::tenant::{
 use reqwest::Client;
 use serde::Serialize;
 use smbcloud_model::{
+    deploy_plan::{BillingUrl, DeployPlan},
     error_codes::ErrorResponse,
     payment_method::{PaymentMethod, PaymentMethodList, PaymentMethodRef},
     tenant::{Tenant, TenantCreate, TenantUpdate},
@@ -134,6 +136,54 @@ pub async fn delete_payment_method(
             &tenant_id,
             &payment_method_id,
         ))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+pub async fn get_deploy_plan(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<DeployPlan, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_deploy_plan_url(env, client, &tenant_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+#[derive(Serialize)]
+struct DeployCheckoutBody {
+    plan: String,
+}
+
+/// Starts a Deploy checkout for the tenant and returns the page to open.
+pub async fn start_deploy_checkout(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    plan: String,
+) -> Result<BillingUrl, ErrorResponse> {
+    let builder = Client::new()
+        .post(build_deploy_checkout_url(env, client, &tenant_id))
+        .json(&DeployCheckoutBody { plan })
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// Opens a billing portal session for the tenant and returns the page to open.
+pub async fn open_billing_portal(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<BillingUrl, ErrorResponse> {
+    let builder = Client::new()
+        .post(build_billing_portal_url(env, client, &tenant_id))
         .header("Authorization", access_token)
         .header("User-agent", SMB_USER_AGENT);
     request(builder).await
