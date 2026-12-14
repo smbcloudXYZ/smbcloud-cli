@@ -13,6 +13,12 @@ permissions:
   id-token: write
   contents: read
 
+# One run per tag. Killing mcp-publisher midway can leave a listing half
+# updated, so a second dispatch waits instead of cancelling the first.
+concurrency:
+  group: mcp-registry-${{ github.event.inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     name: Publish MCP servers to the MCP Registry
@@ -138,9 +144,9 @@ jobs:
           # landed will still be missing it. Both comparisons are case-sensitive.
           server_name="$(jq -r '.name' packaging/mcp/server.json)"
 
-          # npm is queryable within seconds of publishing, but the npm release
-          # workflow runs in parallel with the NuGet one that triggers this, so
-          # it may still be building its six platform packages.
+          # CLI Release NPM starts this run once the base package is published,
+          # so npm is normally live already. The poll covers a manual dispatch
+          # made while the npm release is still building its platform packages.
           for attempt in $(seq 1 20); do
             if npm view "@smbcloud/cli@${RELEASE_VERSION}" version; then
               break

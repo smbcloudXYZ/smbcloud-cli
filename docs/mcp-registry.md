@@ -73,16 +73,18 @@ per package — and both are updated by `make patch | minor | major` along with
 the rest of the release metadata (`scripts/sync-release-version.mjs`).
 
 Publishing is chained off the release: pushing a `v*` tag runs the crates.io
-workflow, which fans out to the distribution workflows, and **CLI Release NuGet**
-triggers **CLI Release MCP Registry** once its publish job succeeds. It
-hangs off NuGet rather than the fan-out because the listing needs both npm and
-NuGet live at that version, and NuGet is the slower of the two.
+workflow, which fans out to the distribution workflows, and **CLI Release NPM**
+triggers **CLI Release MCP Registry** once the base package is published. It
+hangs off npm rather than the fan-out because the listing requires the npm
+package, and npm publishes its platform binaries first, so it can finish after
+NuGet. NuGet is optional: the run drops it from the listing when nuget.org has
+not indexed the version yet.
 
 The registry fetches the package metadata during publish, so
-`@smbcloud/cli@<version>` and `SmbCloud.Cli <version>` must already exist. npm
-is queryable within seconds of publishing; nuget.org validates first and takes
-roughly 5–15 minutes to reach the flat container. The workflow polls both for up
-to ten minutes rather than failing on that gap.
+`@smbcloud/cli@<version>` must already exist. The workflow polls npm for up to
+ten minutes, which only matters for a manual dispatch made while npm is still
+building. `SmbCloud.Cli <version>` is checked once: if nuget.org has indexed it,
+the listing keeps NuGet, otherwise that version lists npm only.
 
 To publish by hand — a re-run after a transient failure, say — dispatch it with
 the tag:
