@@ -198,3 +198,27 @@ jobs:
           npm install
           npm run build
           npm publish --access public
+
+  dispatch-mcp-registry:
+    name: Trigger MCP Registry release
+    needs: publish-npm-base
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # The CLI listing requires the npm package. NuGet is optional: the
+      # registry run drops it when nuget.org has not indexed the version yet.
+      # So the run starts as soon as the base package is live, not after the
+      # NuGet workflow, which can finish before or after this one.
+      - name: Trigger MCP Registry release workflow
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = '${{ github.event.inputs.tag }}' || context.ref.replace('refs/tags/', '')
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'release-mcp-registry.yml',
+              ref: tag,
+              inputs: { tag }
+            })
