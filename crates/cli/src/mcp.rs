@@ -381,6 +381,26 @@ struct TenantDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct TenantDeployPlanArgs {
+    /// The tenant ID whose Deploy plan to read.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantDeployUpgradeArgs {
+    /// The tenant ID to buy the plan for.
+    id: String,
+    /// The plan to buy: `pro` or `team`.
+    plan: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantBillingArgs {
+    /// The tenant ID whose billing portal to open.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct TenantPaymentMethodsArgs {
     /// The tenant ID whose saved payment methods to list.
     id: String,
@@ -1445,6 +1465,74 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "Read a tenant's Deploy plan as JSON: the tier (0 hobby, 1 pro, 2 team, \
+                       3 enterprise, 4 first party), the app limit (null is unlimited), apps \
+                       used, whether managed sites and custom domains are included, and the \
+                       subscription status.",
+        annotations(read_only_hint = true)
+    )]
+    async fn deploy_plan(
+        &self,
+        Parameters(args): Parameters<TenantDeployPlanArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let plan = crate::tenant::tenant_client::get_deploy_plan(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&plan)
+    }
+
+    #[tool(
+        description = "Start a Deploy checkout for a tenant and return the page to open, as \
+                       JSON `{url}`. Plans are `pro` and `team`, with a 14-day trial. Owners \
+                       and admins only. Nothing is charged until the person finishes the page \
+                       in a browser; a tenant that already has a plan is told to use \
+                       `billing_portal` instead."
+    )]
+    async fn deploy_upgrade(
+        &self,
+        Parameters(args): Parameters<TenantDeployUpgradeArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let checkout = crate::tenant::tenant_client::start_deploy_checkout(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.plan,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&checkout)
+    }
+
+    #[tool(
+        description = "Open a tenant's billing portal and return the page to open, as JSON \
+                       `{url}`. The portal changes plans, shows invoices and cancels \
+                       subscriptions, so the person decides there. Owners and admins only."
+    )]
+    async fn billing_portal(
+        &self,
+        Parameters(args): Parameters<TenantBillingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let portal = crate::tenant::tenant_client::open_billing_portal(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&portal)
+    }
+
+    #[tool(
         description = "Make a saved payment method the tenant's default. New charges and \
                        the tenant's active subscriptions use it from now on. Owners and \
                        admins only.",
@@ -2289,6 +2377,9 @@ mod tests {
             "tenant_update",
             "tenant_delete",
             "tenant_use",
+            "deploy_plan",
+            "deploy_upgrade",
+            "billing_portal",
             "mail_list",
             "mail_show",
             "mail_new",
@@ -2509,7 +2600,8 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 18] = [
+        const READ_ONLY: [&str; 19] = [
+            "deploy_plan",
             "deployment_show",
             "deployments",
             "flags_get",
