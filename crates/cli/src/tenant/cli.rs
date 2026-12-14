@@ -26,6 +26,30 @@ pub enum Commands {
         #[clap(short, long, required = true)]
         id: String,
     },
+    #[clap(about = "List a tenant's saved payment methods. Add one in the web console.")]
+    PaymentMethods {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+    },
+    #[clap(about = "Make a saved payment method the tenant's default.")]
+    PaymentMethodDefault {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The payment method ID, from `payment-methods`.
+        #[clap(short, long, required = true)]
+        method: String,
+    },
+    #[clap(about = "Remove a saved payment method from a tenant.")]
+    PaymentMethodRemove {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The payment method ID, from `payment-methods`.
+        #[clap(short, long, required = true)]
+        method: String,
+    },
     #[clap(about = "Select a tenant for the current CLI session.")]
     Use {
         #[clap(short, long, required = true)]

@@ -269,6 +269,9 @@ tenant is bootstrapped on signup and isn't user-managed.
 | `tenant_use` | `id` | The selected tenant. Persists the selection (see above). |
 | `tenant_new` | `name` | The created organization tenant. |
 | `tenant_update` | `id`, `name` | The renamed tenant. |
+| `payment_method_list` | `id` | The tenant's saved payment methods (card, Link, PayPal), default marked. Adding one is web-console only. |
+| `payment_method_set_default` | `id`, `method` | Confirmation. Changes which method new charges use. |
+| `payment_method_remove` | `id`, `method` | Confirmation. **Destructive**: the method can only be re-added in the web console. |
 | `tenant_delete` | `id` | Confirmation. **Destructive and irreversible** — cascades to every project, Mail app, and Auth app the tenant owns. |
 
 ### Flags
