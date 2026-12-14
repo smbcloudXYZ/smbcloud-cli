@@ -61,6 +61,42 @@ pub(crate) fn build_payment_method_default_url(
     url_builder.build()
 }
 
+pub(crate) fn build_deploy_plan_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("deploy/plan");
+    url_builder.build()
+}
+
+pub(crate) fn build_deploy_checkout_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("deploy/checkout");
+    url_builder.build()
+}
+
+pub(crate) fn build_billing_portal_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("billing_portal");
+    url_builder.build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +129,23 @@ mod tests {
         assert!(
             path(&default).ends_with("/v1/tenants/7/payment_methods/pm_1/default"),
             "{default}"
+        );
+    }
+
+    #[test]
+    fn deploy_billing_urls_nest_under_the_tenant() {
+        let plan = build_deploy_plan_url(Environment::Production, client(), "7");
+        let checkout = build_deploy_checkout_url(Environment::Production, client(), "7");
+        let portal = build_billing_portal_url(Environment::Production, client(), "7");
+
+        assert!(path(&plan).ends_with("/v1/tenants/7/deploy/plan"), "{plan}");
+        assert!(
+            path(&checkout).ends_with("/v1/tenants/7/deploy/checkout"),
+            "{checkout}"
+        );
+        assert!(
+            path(&portal).ends_with("/v1/tenants/7/billing_portal"),
+            "{portal}"
         );
     }
 }
