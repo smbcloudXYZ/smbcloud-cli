@@ -24,6 +24,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 smbcloud-model = { workspace = true }
 smbcloud-network = { workspace = true }
+smbcloud-process = { workspace = true }
 smbcloud-utils = { workspace = true }
 
 [dev-dependencies]

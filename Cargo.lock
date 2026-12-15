@@ -3813,6 +3813,7 @@ dependencies = [
  "smbcloud-network",
  "smbcloud-networking",
  "smbcloud-networking-project",
+ "smbcloud-process",
  "smbcloud-utils",
  "spinners",
  "tabled",
@@ -3839,6 +3840,7 @@ dependencies = [
  "sha2 0.10.9",
  "smbcloud-model",
  "smbcloud-network",
+ "smbcloud-process",
  "smbcloud-utils",
  "tempfile",
  "thiserror 2.0.20",
@@ -3955,6 +3957,13 @@ dependencies = [
  "smbcloud-model",
  "smbcloud-network",
  "smbcloud-networking",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "smbcloud-process"
+version = "1.5.0"
+dependencies = [
  "thiserror 2.0.20",
 ]
 
