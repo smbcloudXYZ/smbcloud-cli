@@ -40,6 +40,10 @@ pub struct DeployPlan {
     pub apps_used: u32,
     pub hosted_sites: bool,
     pub custom_domains: bool,
+    /// Whether the team has a payment method saved. On the free plan, a saved
+    /// method is what turns managed sites on. Older servers omit it.
+    #[serde(default)]
+    pub payment_method_on_file: bool,
     /// The Deploy subscription's status, if the tenant has one.
     pub subscription_status: Option<String>,
 }
@@ -68,6 +72,7 @@ mod tests {
         assert_eq!(plan.tier, DeployTier::Hobby);
         assert_eq!(plan.app_limit, Some(1));
         assert_eq!(plan.subscription_status, None);
+        assert!(!plan.payment_method_on_file);
     }
 
     #[test]
@@ -96,5 +101,18 @@ mod tests {
                 json!(value)
             );
         }
+    }
+
+    #[test]
+    fn reads_payment_method_on_file_when_the_server_sends_it() {
+        let plan: DeployPlan = serde_json::from_value(json!({
+            "tier": 0, "app_limit": 1, "apps_used": 1, "hosted_sites": true,
+            "custom_domains": false, "payment_method_on_file": true,
+            "subscription_status": null
+        }))
+        .expect("plan parses");
+
+        assert!(plan.payment_method_on_file);
+        assert!(plan.hosted_sites);
     }
 }

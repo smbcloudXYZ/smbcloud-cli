@@ -1,5 +1,9 @@
 use console::style;
-use smbcloud_model::{deploy_plan::DeployPlan, payment_method::PaymentMethod, tenant::Tenant};
+use smbcloud_model::{
+    deploy_plan::{DeployPlan, DeployTier},
+    payment_method::PaymentMethod,
+    tenant::Tenant,
+};
 
 fn print_heading(title: &str) {
     println!("\n{}", style(title).bold().underlined());
@@ -58,6 +62,16 @@ pub(crate) fn print_deploy_plan(plan: &DeployPlan) {
     print_field("Apps", format!("{} of {limit}", plan.apps_used));
     print_field("Managed sites", yes_no(plan.hosted_sites));
     print_field("Custom domains", yes_no(plan.custom_domains));
+    if plan.tier == DeployTier::Hobby {
+        print_field(
+            "Payment method",
+            if plan.payment_method_on_file {
+                "saved"
+            } else {
+                "none saved (a saved method turns on managed sites)"
+            },
+        );
+    }
     if let Some(status) = &plan.subscription_status {
         print_field("Subscription", status);
     }
