@@ -1,4 +1,5 @@
 use clap::Subcommand;
+use smbcloud_model::deploy_plan::DEPLOY_PAID_PLANS;
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -49,6 +50,27 @@ pub enum Commands {
         /// The payment method ID, from `payment-methods`.
         #[clap(short, long, required = true)]
         method: String,
+    },
+    #[clap(about = "Show a tenant's Deploy plan and how many apps it uses.")]
+    DeployPlan {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+    },
+    #[clap(about = "Start a Deploy checkout for a tenant and print the page to open.")]
+    DeployUpgrade {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The plan to buy.
+        #[clap(short, long, required = true, value_parser = DEPLOY_PAID_PLANS)]
+        plan: String,
+    },
+    #[clap(about = "Print a link to a tenant's billing portal: plans, invoices, cancellation.")]
+    Billing {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
     },
     #[clap(about = "Select a tenant for the current CLI session.")]
     Use {

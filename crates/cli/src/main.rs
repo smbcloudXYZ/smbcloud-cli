@@ -4,8 +4,9 @@ use {
     console::style,
     smbcloud_cli::{
         account::{login::process_login, logout::process_logout, me::process_me, process_account},
+        admin_settings::process_admin_settings,
         agent, clear_smb_token,
-        cli::{AgentArgs, Cli, CommandResult, Commands, EnvCommands},
+        cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands, EnvCommands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         deploy::{
@@ -13,6 +14,7 @@ use {
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
             process_migrate::process_migrate,
         },
+        domains::process_domains,
         flags::process_flags,
         gresiq::process_gresiq,
         mail::process::process_mail,
@@ -253,6 +255,10 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Account { command }) => process_account(cli.environment, command).await,
         Some(Commands::Login {}) => process_login(cli.environment, None).await,
         Some(Commands::Logout {}) => process_logout(cli.environment).await,
+        Some(Commands::Admin {
+            command: AdminCommands::Settings { command },
+        }) => process_admin_settings(cli.environment, command).await,
+        Some(Commands::Domains { command }) => process_domains(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,
