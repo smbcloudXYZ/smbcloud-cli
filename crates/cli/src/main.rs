@@ -14,6 +14,7 @@ use {
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
             process_migrate::process_migrate,
         },
+        domains::process_domains,
         flags::process_flags,
         gresiq::process_gresiq,
         mail::process::process_mail,
@@ -257,6 +258,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Admin {
             command: AdminCommands::Settings { command },
         }) => process_admin_settings(cli.environment, command).await,
+        Some(Commands::Domains { command }) => process_domains(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,

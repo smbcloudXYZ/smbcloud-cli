@@ -332,6 +332,69 @@ struct AdminSettingsSetArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsSearchArgs {
+    /// A name, or a word to try under several extensions.
+    query: String,
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsQuoteArgs {
+    /// The domain name.
+    name: String,
+    /// Years to register. Defaults to the registry's minimum.
+    years: Option<i32>,
+    /// Project to add the domain to.
+    project_id: Option<i64>,
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsBuyArgs {
+    /// The id `domains_quote` returned.
+    quote_id: String,
+    /// The quoted price in cents.
+    accept_price_cents: i64,
+    /// True only once the user has accepted the domain terms and the registry's rules.
+    accept_terms: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsTenantArgs {
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsShowArgs {
+    /// The purchase id.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsContactSetArgs {
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+    organization_name: Option<String>,
+    first_name: String,
+    last_name: String,
+    address1: String,
+    address2: Option<String>,
+    city: String,
+    state_province: String,
+    postal_code: String,
+    /// Two-letter country code.
+    country: String,
+    /// Like `+1.4155551234`.
+    phone: String,
+    email: String,
+    /// Swedish organisation or personal number. Required in Sweden.
+    registrant_number: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct FlagsListArgs {
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
@@ -1438,6 +1501,148 @@ impl SmbMcpServer {
         json_result(&setting)
     }
 
+    // ── Domains ──────────────────────────────────────────────────────────
+
+    #[tool(
+        description = "Check domain names and prices for a team, as JSON. Prices are cents.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_search(
+        &self,
+        Parameters(args): Parameters<DomainsSearchArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let found = crate::domains::search(self.environment, &token, tenant, &args.query)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&found)
+    }
+
+    #[tool(description = "Hold a price for a domain name for a few minutes. Charges nothing.")]
+    async fn domains_quote(
+        &self,
+        Parameters(args): Parameters<DomainsQuoteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let quote = crate::domains::quote(
+            self.environment,
+            &token,
+            tenant,
+            &args.name,
+            args.years,
+            args.project_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&quote)
+    }
+
+    #[tool(
+        description = "Buy a quoted domain name. This charges the team's default payment \
+                       method. Show the user the name, price, term and terms \
+                       (https://smbcloudmail.com/terms#domains) and get their go first.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_buy(
+        &self,
+        Parameters(args): Parameters<DomainsBuyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let registration = crate::domains::buy(
+            self.environment,
+            &token,
+            &args.quote_id,
+            args.accept_price_cents,
+            args.accept_terms,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&registration)
+    }
+
+    #[tool(
+        description = "List a team's domain purchases as JSON. `state` 4 is registered, \
+                       5 failed and 7 refunded.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_list(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let registrations = crate::domains::list(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&registrations)
+    }
+
+    #[tool(
+        description = "Show one domain purchase as JSON.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_show(
+        &self,
+        Parameters(args): Parameters<DomainsShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let registration = crate::domains::show(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&registration)
+    }
+
+    #[tool(description = "Show a team's registrant contact. It holds personal data.")]
+    async fn domains_contact_get(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let contact = crate::domains::get_contact(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&contact)
+    }
+
+    #[tool(
+        description = "Save a team's registrant contact, replacing the whole of it. Plain \
+                       ASCII only. Use details the user gave; never make any up.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_contact_set(
+        &self,
+        Parameters(args): Parameters<DomainsContactSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let contact = smbcloud_model::domains::RegistrantContact {
+            organization_name: args.organization_name,
+            first_name: args.first_name,
+            last_name: args.last_name,
+            address1: args.address1,
+            address2: args.address2,
+            city: args.city,
+            state_province: args.state_province,
+            postal_code: args.postal_code,
+            country: args.country,
+            phone: args.phone,
+            email: args.email,
+            registrant_number: args.registrant_number,
+        };
+        let saved = crate::domains::set_contact(self.environment, &token, tenant, &contact)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&saved)
+    }
+
     // ── Tenants ──────────────────────────────────────────────────────────
 
     #[tool(
@@ -2508,6 +2713,13 @@ mod tests {
             "admin_settings_get",
             "admin_settings_changes",
             "admin_settings_set",
+            "domains_search",
+            "domains_quote",
+            "domains_buy",
+            "domains_list",
+            "domains_show",
+            "domains_contact_get",
+            "domains_contact_set",
         ] {
             assert!(
                 names.contains(&cloud_only),
@@ -2692,25 +2904,30 @@ mod tests {
                 || tool.name == "project_init"
                 || tool.name == "run_runner_tags_set"
                 || tool.name == "admin_settings_set"
+                || tool.name == "domains_buy"
+                || tool.name == "domains_contact_set"
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 9);
+        assert_eq!(checked, 11);
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 22] = [
+        const READ_ONLY: [&str; 25] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "deploy_plan",
             "deployment_show",
             "deployments",
+            "domains_list",
+            "domains_search",
+            "domains_show",
             "flags_get",
             "flags_list",
             "frontend_app_list",
