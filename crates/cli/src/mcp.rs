@@ -310,6 +310,28 @@ struct GresiqAppCreateArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsListArgs {
+    /// Only this namespace, for example `mail`.
+    namespace: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsGetArgs {
+    /// The setting key.
+    key: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsSetArgs {
+    /// The setting key.
+    key: String,
+    /// The new value, as JSON of the setting's type.
+    value: serde_json::Value,
+    /// Required for a setting marked `danger`.
+    confirm: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct FlagsListArgs {
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
@@ -1337,6 +1359,83 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         text_result("Flag deleted.")
+    }
+
+    // ── Platform settings (admin) ────────────────────────────────────────
+
+    #[tool(
+        description = "List platform settings as JSON, optionally for one namespace. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_list(
+        &self,
+        Parameters(args): Parameters<AdminSettingsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let settings = crate::admin_settings::list_settings(
+            self.environment,
+            &token,
+            args.namespace.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&settings)
+    }
+
+    #[tool(
+        description = "Show one platform setting by key, returned as JSON. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_get(
+        &self,
+        Parameters(args): Parameters<AdminSettingsGetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::admin_settings::get_setting(self.environment, &token, &args.key)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&setting)
+    }
+
+    #[tool(
+        description = "Show the latest platform setting changes, newest first. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_changes(
+        &self,
+        Parameters(args): Parameters<AdminSettingsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let changes = crate::admin_settings::list_changes(
+            self.environment,
+            &token,
+            args.namespace.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&changes)
+    }
+
+    #[tool(
+        description = "Change a platform setting for the whole platform. Read it first. A \
+                       setting marked `danger` also needs `confirm: true`. Admin only.",
+        annotations(destructive_hint = true)
+    )]
+    async fn admin_settings_set(
+        &self,
+        Parameters(args): Parameters<AdminSettingsSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::admin_settings::set_setting(
+            self.environment,
+            &token,
+            &args.key,
+            &args.value,
+            args.confirm.unwrap_or(false),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&setting)
     }
 
     // ── Tenants ──────────────────────────────────────────────────────────
@@ -2405,6 +2504,10 @@ mod tests {
             "flags_get",
             "flags_upsert",
             "flags_delete",
+            "admin_settings_list",
+            "admin_settings_get",
+            "admin_settings_changes",
+            "admin_settings_set",
         ] {
             assert!(
                 names.contains(&cloud_only),
@@ -2588,19 +2691,23 @@ mod tests {
             tool.name.ends_with("_delete")
                 || tool.name == "project_init"
                 || tool.name == "run_runner_tags_set"
+                || tool.name == "admin_settings_set"
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 8);
+        assert_eq!(checked, 9);
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 19] = [
+        const READ_ONLY: [&str; 22] = [
+            "admin_settings_changes",
+            "admin_settings_get",
+            "admin_settings_list",
             "deploy_plan",
             "deployment_show",
             "deployments",
