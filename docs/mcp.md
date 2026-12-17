@@ -304,6 +304,18 @@ same operations are available as `smb run runners list` and
 | `run_runners_list` | _(none)_ | Every runner with status, tags, flags, heartbeat, host, and active job count. |
 | `run_runner_tags_set` | `id`, `tags` | The updated runner. **Replaces the whole tag list**, so read the current tags first. Tags are lower-cased and must use letters, digits, and hyphens, up to 16. An executor tag the runner reports is kept. |
 
+### Platform settings
+
+For an admin user: the API refuses anyone else. The same operations are
+available as `smb admin settings list`, `get`, `set` and `changes`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `admin_settings_list` | `namespace` (optional) | Every setting with its type, default, value and whether it is dangerous. |
+| `admin_settings_get` | `key` | One setting. |
+| `admin_settings_changes` | `namespace` (optional) | The latest changes, newest first. |
+| `admin_settings_set` | `key`, `value`, `confirm` (optional) | The changed setting. **Changes the whole platform.** A dangerous setting needs `confirm: true`. |
+
 ### Mail apps
 
 A Mail app owns one domain's mail routing; it belongs to a project.
