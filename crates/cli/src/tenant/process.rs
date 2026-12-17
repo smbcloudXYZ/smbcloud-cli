@@ -3,10 +3,11 @@ use crate::{
     client,
     tenant::{
         cli::Commands,
-        render::{print_payment_methods, print_tenant_detail, print_tenants},
+        render::{print_deploy_plan, print_payment_methods, print_tenant_detail, print_tenants},
         tenant_client::{
-            create_tenant, delete_payment_method, delete_tenant, get_payment_methods, get_tenant,
-            get_tenants, set_default_payment_method, update_tenant,
+            create_tenant, delete_payment_method, delete_tenant, get_deploy_plan,
+            get_payment_methods, get_tenant, get_tenants, open_billing_portal,
+            set_default_payment_method, start_deploy_checkout, update_tenant,
         },
     },
     token::get_smb_token::get_smb_token,
@@ -35,8 +36,64 @@ pub async fn process_tenant(env: Environment, commands: Commands) -> Result<Comm
         Commands::PaymentMethodRemove { id, method } => {
             process_payment_method_remove(env, id, method).await
         }
+        Commands::DeployPlan { id } => process_deploy_plan(env, id).await,
+        Commands::DeployUpgrade { id, plan } => process_deploy_upgrade(env, id, plan).await,
+        Commands::Billing { id } => process_billing(env, id).await,
         Commands::Use { id } => process_tenant_use(env, id).await,
     }
+}
+
+async fn process_deploy_plan(env: Environment, id: String) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let mut spinner = loading_spinner("Loading Deploy plan");
+
+    let plan = get_deploy_plan(env, client(), access_token, tenant_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
+    print_deploy_plan(&plan);
+
+    Ok(done_result("Done."))
+}
+
+async fn process_deploy_upgrade(
+    env: Environment,
+    id: String,
+    plan: String,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let mut spinner = loading_spinner("Starting checkout");
+
+    let checkout = start_deploy_checkout(env, client(), access_token, tenant_id, plan)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Checkout ready."));
+    println!("{}", checkout.url);
+
+    Ok(done_result(
+        "Open the link to finish. The first 14 days are free.",
+    ))
+}
+
+async fn process_billing(env: Environment, id: String) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let mut spinner = loading_spinner("Opening billing portal");
+
+    let portal = open_billing_portal(env, client(), access_token, tenant_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Billing portal ready."));
+    println!("{}", portal.url);
+
+    Ok(done_result(
+        "Open the link to manage plans, invoices and cancellation.",
+    ))
 }
 
 async fn process_payment_methods(env: Environment, id: String) -> Result<CommandResult> {

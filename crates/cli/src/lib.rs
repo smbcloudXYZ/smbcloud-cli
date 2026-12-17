@@ -1,6 +1,7 @@
 use smbcloud_networking::smb_client::SmbClient;
 
 pub mod account;
+pub mod admin_settings;
 pub mod agent;
 pub mod ci;
 pub mod cli;
@@ -9,6 +10,7 @@ pub mod cloud_auth;
 pub mod controlkit;
 #[path = "cloud-deploy/mod.rs"]
 pub mod deploy;
+pub mod domains;
 pub mod flags;
 pub mod gresiq;
 pub mod interface;

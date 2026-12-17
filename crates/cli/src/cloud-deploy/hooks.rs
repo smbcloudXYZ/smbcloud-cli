@@ -8,11 +8,9 @@ use {
     },
     anyhow::{anyhow, Result},
     smbcloud_model::project::Project,
+    smbcloud_process::{CommandRunner, CommandSpec, LocalRunner, NoopReporter, OutputMode},
     spinners::{Spinner, Spinners},
-    std::{
-        process::{Command, Stdio},
-        time::Duration,
-    },
+    std::time::Duration,
 };
 
 const VERIFY_ATTEMPTS: u32 = 30;
@@ -63,35 +61,22 @@ pub(crate) fn run_pre_build(command: &str) -> Result<()> {
         console::style(command).dim(),
     );
 
-    let status = shell(command)
-        .stdin(Stdio::null())
-        .status()
+    let spec = CommandSpec::shell(command).output(OutputMode::Inherit);
+    let outcome = LocalRunner
+        .run(&spec, &NoopReporter)
         .map_err(|error| anyhow!(fail_message(&format!("Failed to run pre_build: {error}"))))?;
 
-    if !status.success() {
+    if !outcome.success {
+        let status = match outcome.exit_code {
+            Some(code) => format!("exit status: {code}"),
+            None => "a signal".to_string(),
+        };
         return Err(anyhow!(fail_message(&format!(
             "pre_build exited with {status}. Nothing was deployed."
         ))));
     }
 
     Ok(())
-}
-
-#[cfg(not(windows))]
-fn shell(command: &str) -> Command {
-    let mut shell = Command::new("sh");
-    shell.args(["-c", command]);
-    shell
-}
-
-#[cfg(windows)]
-fn shell(command: &str) -> Command {
-    use std::os::windows::process::CommandExt;
-
-    let mut shell = Command::new("cmd");
-    // `args` would quote the line in a way cmd does not parse.
-    shell.arg("/C").raw_arg(command);
-    shell
 }
 
 /// Turns a finished deploy into a failed command when one of `urls` does not

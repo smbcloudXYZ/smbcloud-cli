@@ -1,5 +1,7 @@
 use {
-    crate::{account, cloud_auth, flags, gresiq, mail, project, run, tenant},
+    crate::{
+        account, admin_settings, cloud_auth, domains, flags, gresiq, mail, project, run, tenant,
+    },
     clap::{Args, Parser, Subcommand, ValueEnum},
     smbcloud_network::environment::Environment,
     spinners::Spinner,
@@ -122,6 +124,16 @@ pub enum Commands {
         #[clap(subcommand)]
         command: tenant::cli::Commands,
     },
+    #[clap(about = "Platform administration (admin only).")]
+    Admin {
+        #[clap(subcommand)]
+        command: AdminCommands,
+    },
+    #[clap(about = "Search for, buy and list domain names.")]
+    Domains {
+        #[clap(subcommand)]
+        command: domains::Commands,
+    },
     #[clap(about = "Manage smbCloud Flags, a project's feature flags.")]
     Flags {
         #[clap(subcommand)]
@@ -218,6 +230,15 @@ impl Cli {
             _ => Ok(None),
         }
     }
+}
+
+#[derive(Subcommand)]
+pub enum AdminCommands {
+    #[clap(about = "Read and change platform settings.")]
+    Settings {
+        #[clap(subcommand)]
+        command: admin_settings::Commands,
+    },
 }
 
 #[cfg(test)]
