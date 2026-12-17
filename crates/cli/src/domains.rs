@@ -1,0 +1,408 @@
+//! `smb domains`: search for, buy and list domain names. The same calls back the
+//! `domains_*` MCP tools.
+
+use crate::{
+    cli::CommandResult,
+    client,
+    flags::{authorized, done, send},
+    session_config,
+    token::get_smb_token::get_smb_token,
+};
+use anyhow::{anyhow, Result};
+use clap::Subcommand;
+use console::style;
+use reqwest::Client;
+use serde::Deserialize;
+use serde_json::json;
+use smbcloud_model::domains::{DomainQuote, DomainRegistration, DomainSearch, RegistrantContact};
+use smbcloud_network::environment::Environment;
+use smbcloud_networking::smb_base_url_builder;
+
+/// What a buyer accepts before the first charge.
+pub const TERMS_URL: &str = "https://smbcloudmail.com/terms#domains";
+
+#[derive(Subcommand)]
+pub enum Commands {
+    #[clap(about = "Check names and prices for a team.")]
+    Search {
+        #[clap(help = "A name, or a word to try under several extensions.")]
+        query: String,
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Hold a price for a name for a few minutes.")]
+    Quote {
+        name: String,
+        #[clap(long, help = "Years to register. Defaults to the registry's minimum.")]
+        years: Option<i32>,
+        #[clap(short, long, help = "Project to add the domain to.")]
+        project: Option<i64>,
+        #[clap(short, long)]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Buy a quoted name. Charges the team's default payment method.")]
+    Buy {
+        quote_id: String,
+        #[clap(long, help = "The quoted price in cents, as `quote` showed it.")]
+        accept_price: i64,
+        #[clap(long, help = "Accept the domain terms and the registry's rules.")]
+        accept_terms: bool,
+    },
+    #[clap(about = "List a team's domain purchases.")]
+    List {
+        #[clap(short, long)]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Show one purchase.")]
+    Show { id: String },
+    #[clap(about = "The registrant contact names are registered under.")]
+    Contact {
+        #[clap(subcommand)]
+        command: ContactCommands,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ContactCommands {
+    #[clap(about = "Show a team's contact.")]
+    Get {
+        #[clap(short, long)]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Save a team's contact, replacing the whole of it.")]
+    Set {
+        #[clap(short, long)]
+        tenant: Option<i64>,
+        #[clap(flatten)]
+        fields: Box<ContactFields>,
+    },
+}
+
+#[derive(clap::Args, Clone, Debug)]
+pub struct ContactFields {
+    #[clap(long)]
+    pub organization_name: Option<String>,
+    #[clap(long)]
+    pub first_name: String,
+    #[clap(long)]
+    pub last_name: String,
+    #[clap(long)]
+    pub address1: String,
+    #[clap(long)]
+    pub address2: Option<String>,
+    #[clap(long)]
+    pub city: String,
+    #[clap(long)]
+    pub state_province: String,
+    #[clap(long)]
+    pub postal_code: String,
+    #[clap(long, help = "Two letters, for example SE.")]
+    pub country: String,
+    #[clap(long, help = "Like +1.4155551234.")]
+    pub phone: String,
+    #[clap(long)]
+    pub email: String,
+    #[clap(long, help = "Swedish organisation or personal number.")]
+    pub registrant_number: Option<String>,
+}
+
+impl From<ContactFields> for RegistrantContact {
+    fn from(fields: ContactFields) -> Self {
+        RegistrantContact {
+            organization_name: fields.organization_name,
+            first_name: fields.first_name,
+            last_name: fields.last_name,
+            address1: fields.address1,
+            address2: fields.address2,
+            city: fields.city,
+            state_province: fields.state_province,
+            postal_code: fields.postal_code,
+            country: fields.country,
+            phone: fields.phone,
+            email: fields.email,
+            registrant_number: fields.registrant_number,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RegistrationEnvelope {
+    registration: DomainRegistration,
+}
+
+#[derive(Deserialize)]
+struct RegistrationList {
+    registrations: Vec<DomainRegistration>,
+}
+
+#[derive(Deserialize)]
+struct ContactEnvelope {
+    contact: Option<RegistrantContact>,
+}
+
+pub(crate) fn tenant_id(env: Environment, tenant: Option<i64>) -> Result<i64> {
+    if let Some(tenant) = tenant {
+        return Ok(tenant);
+    }
+    session_config::current_tenant_id(env)?
+        .and_then(|id| id.trim().parse().ok())
+        .ok_or_else(|| anyhow!("Pass --tenant <id>, or select one with `smb tenant use`."))
+}
+
+fn registrar_url(env: Environment, path: &str, params: &[(&str, &str)]) -> String {
+    let mut builder = smb_base_url_builder(env, client());
+    builder.add_route("v1/registrar");
+    builder.add_route(path);
+    for (name, value) in params {
+        builder.add_param(name, value);
+    }
+    builder.build()
+}
+
+pub(crate) async fn search(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+    query: &str,
+) -> Result<DomainSearch> {
+    let tenant = tenant.to_string();
+    // The builder does not escape values, so anything but a name is refused.
+    let query = searchable(query)?;
+    let url = registrar_url(env, "search", &[("q", &query), ("tenant_id", &tenant)]);
+    send(authorized(Client::new().get(url), token)).await
+}
+
+fn searchable(query: &str) -> Result<String> {
+    let query = query.trim().to_ascii_lowercase();
+    let ok = !query.is_empty()
+        && query
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    ok.then_some(query)
+        .ok_or_else(|| anyhow!("Search for letters, digits, hyphens and dots."))
+}
+
+pub(crate) async fn quote(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+    name: &str,
+    years: Option<i32>,
+    project: Option<i64>,
+) -> Result<DomainQuote> {
+    let body = json!({
+        "tenant_id": tenant,
+        "name": name,
+        "years": years,
+        "project_id": project,
+    });
+    let url = registrar_url(env, "quotes", &[]);
+    send(authorized(Client::new().post(url), token).json(&body)).await
+}
+
+pub(crate) async fn buy(
+    env: Environment,
+    token: &str,
+    quote_id: &str,
+    accept_price_cents: i64,
+    accept_terms: bool,
+) -> Result<DomainRegistration> {
+    if !accept_terms {
+        return Err(anyhow!(
+            "Buying means accepting the domain terms ({TERMS_URL}) and the registry's rules. \
+             Accept them to continue."
+        ));
+    }
+    let body = json!({ "quote_id": quote_id, "accept_price_cents": accept_price_cents });
+    let url = registrar_url(env, "registrations", &[]);
+    let envelope: RegistrationEnvelope =
+        send(authorized(Client::new().post(url), token).json(&body)).await?;
+    Ok(envelope.registration)
+}
+
+pub(crate) async fn list(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+) -> Result<Vec<DomainRegistration>> {
+    let tenant = tenant.to_string();
+    let url = registrar_url(env, "registrations", &[("tenant_id", &tenant)]);
+    let list: RegistrationList = send(authorized(Client::new().get(url), token)).await?;
+    Ok(list.registrations)
+}
+
+fn id_segment(id: &str) -> Result<&str> {
+    let ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    ok.then_some(id)
+        .ok_or_else(|| anyhow!("That is not a purchase id."))
+}
+
+pub(crate) async fn show(env: Environment, token: &str, id: &str) -> Result<DomainRegistration> {
+    let url = registrar_url(env, &format!("registrations/{}", id_segment(id)?), &[]);
+    let envelope: RegistrationEnvelope = send(authorized(Client::new().get(url), token)).await?;
+    Ok(envelope.registration)
+}
+
+pub(crate) async fn get_contact(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+) -> Result<Option<RegistrantContact>> {
+    let url = registrar_url(env, &format!("tenants/{tenant}/contact"), &[]);
+    let envelope: ContactEnvelope = send(authorized(Client::new().get(url), token)).await?;
+    Ok(envelope.contact)
+}
+
+pub(crate) async fn set_contact(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+    contact: &RegistrantContact,
+) -> Result<RegistrantContact> {
+    let url = registrar_url(env, &format!("tenants/{tenant}/contact"), &[]);
+    let envelope: ContactEnvelope =
+        send(authorized(Client::new().put(url), token).json(contact)).await?;
+    envelope
+        .contact
+        .ok_or_else(|| anyhow!("smbCloud did not return the saved contact."))
+}
+
+pub(crate) fn money(cents: i64, currency: &str) -> String {
+    format!(
+        "{}.{:02} {}",
+        cents / 100,
+        cents % 100,
+        currency.to_ascii_uppercase()
+    )
+}
+
+fn print_registration(registration: &DomainRegistration) {
+    println!(
+        "{} {:?} {} {} ({})",
+        style(&registration.name).bold(),
+        registration.state,
+        money(registration.price_cents, &registration.currency),
+        registration.expires_at.as_deref().unwrap_or("-"),
+        registration.id
+    );
+}
+
+fn print_contact(contact: &RegistrantContact) {
+    if let Some(organization) = &contact.organization_name {
+        println!("{organization}");
+    }
+    println!("{} {}", contact.first_name, contact.last_name);
+    println!("{}", contact.address1);
+    println!(
+        "{} {}, {}",
+        contact.postal_code, contact.city, contact.country
+    );
+    println!("{} {}", contact.email, contact.phone);
+}
+
+pub async fn process_domains(env: Environment, commands: Commands) -> Result<CommandResult> {
+    let token = get_smb_token(env)?;
+    match commands {
+        Commands::Search { query, tenant } => {
+            let found = search(env, &token, tenant_id(env, tenant)?, &query).await?;
+            for result in &found.results {
+                let price = match (result.price_cents, &result.currency) {
+                    (Some(cents), Some(currency)) if result.available => money(cents, currency),
+                    _ => "not available".to_string(),
+                };
+                println!("{} {price}", style(&result.name).bold());
+            }
+            if !found.registration_enabled {
+                println!("This team cannot buy right now.");
+            }
+            Ok(done("Done."))
+        }
+        Commands::Quote {
+            name,
+            years,
+            project,
+            tenant,
+        } => {
+            let quote = quote(env, &token, tenant_id(env, tenant)?, &name, years, project).await?;
+            println!(
+                "{} for {} year(s): {} (held until {})",
+                style(&quote.name).bold(),
+                quote.years,
+                money(quote.price_cents, &quote.currency),
+                quote.quote_expires_at
+            );
+            println!(
+                "Buy it with: smb domains buy {} --accept-price {} --accept-terms",
+                quote.id, quote.price_cents
+            );
+            println!("Terms: {TERMS_URL}");
+            Ok(done("Done."))
+        }
+        Commands::Buy {
+            quote_id,
+            accept_price,
+            accept_terms,
+        } => {
+            let registration = buy(env, &token, &quote_id, accept_price, accept_terms).await?;
+            print_registration(&registration);
+            Ok(done("Order placed."))
+        }
+        Commands::List { tenant } => {
+            let registrations = list(env, &token, tenant_id(env, tenant)?).await?;
+            for registration in &registrations {
+                print_registration(registration);
+            }
+            Ok(done(if registrations.is_empty() {
+                "No domains yet."
+            } else {
+                "Done."
+            }))
+        }
+        Commands::Show { id } => {
+            print_registration(&show(env, &token, &id).await?);
+            Ok(done("Done."))
+        }
+        Commands::Contact { command } => match command {
+            ContactCommands::Get { tenant } => {
+                match get_contact(env, &token, tenant_id(env, tenant)?).await? {
+                    Some(contact) => {
+                        print_contact(&contact);
+                        Ok(done("Done."))
+                    }
+                    None => Ok(done("No contact saved yet.")),
+                }
+            }
+            ContactCommands::Set { tenant, fields } => {
+                let saved =
+                    set_contact(env, &token, tenant_id(env, tenant)?, &(*fields).into()).await?;
+                print_contact(&saved);
+                Ok(done("Contact saved."))
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn money_keeps_two_decimals() {
+        assert_eq!(money(2974, "eur"), "29.74 EUR");
+        assert_eq!(money(11200, "usd"), "112.00 USD");
+        assert_eq!(money(5, "eur"), "0.05 EUR");
+    }
+
+    #[test]
+    fn a_query_cannot_add_parameters() {
+        assert_eq!(searchable(" Example.SE ").unwrap(), "example.se");
+        assert!(searchable("a&tenant_id=1").is_err());
+        assert!(searchable("").is_err());
+    }
+
+    #[test]
+    fn a_purchase_id_cannot_leave_its_path() {
+        assert!(id_segment("e475dff8-a603-4abc-8201-5a6894100013").is_ok());
+        assert!(id_segment("../contact").is_err());
+    }
+}

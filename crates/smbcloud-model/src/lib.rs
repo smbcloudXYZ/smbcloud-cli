@@ -4,6 +4,7 @@ pub mod artifact_deployment;
 pub mod deploy_config;
 pub mod deploy_config_update;
 pub mod deploy_plan;
+pub mod domains;
 pub mod error_codes;
 pub mod flags;
 pub mod forgot;

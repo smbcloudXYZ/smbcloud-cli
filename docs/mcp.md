@@ -316,6 +316,21 @@ available as `smb admin settings list`, `get`, `set` and `changes`.
 | `admin_settings_changes` | `namespace` (optional) | The latest changes, newest first. |
 | `admin_settings_set` | `key`, `value`, `confirm` (optional) | The changed setting. **Changes the whole platform.** A dangerous setting needs `confirm: true`. |
 
+### Domains
+
+The same operations are available as `smb domains`. Buying needs an owner or
+admin of the team and a default payment method.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `domains_search` | `query`, `tenant_id` (optional) | Names with availability and prices in cents. |
+| `domains_quote` | `name`, `years`, `project_id`, `tenant_id` (all but `name` optional) | A price held for a few minutes. Charges nothing. |
+| `domains_buy` | `quote_id`, `accept_price_cents`, `accept_terms` | The purchase. **Charges money.** |
+| `domains_list` | `tenant_id` (optional) | The team's purchases. |
+| `domains_show` | `id` | One purchase. |
+| `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
+| `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
+
 ### Mail apps
 
 A Mail app owns one domain's mail routing; it belongs to a project.
