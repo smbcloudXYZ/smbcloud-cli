@@ -894,6 +894,14 @@ struct DeployConfigUpdateArgs {
     build_target: Option<String>,
     #[serde(default)]
     shared_lib_path: Option<String>,
+    /// `legacy_ssh` or `artifact`. A static site published with
+    /// `smb deploy --prebuilt` needs `artifact`; it needs hosted sites on the
+    /// team's Deploy plan.
+    #[serde(default)]
+    publish_target: Option<String>,
+    /// The https origin the site is served on, e.g. `https://example.com`.
+    #[serde(default)]
+    site_url: Option<String>,
 }
 
 impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
@@ -920,6 +928,8 @@ impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
             binary_name: args.binary_name,
             build_target: args.build_target,
             shared_lib_path: args.shared_lib_path,
+            publish_target: args.publish_target,
+            site_url: args.site_url,
         }
     }
 }
