@@ -34,6 +34,13 @@ pub struct DeployConfigUpdate {
     pub build_target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shared_lib_path: Option<String>,
+    /// `legacy_ssh` or `artifact`. Artifact publishing is what `smb deploy
+    /// --prebuilt` needs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publish_target: Option<String>,
+    /// The https origin a published site is served on, e.g. `https://example.com`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
 }
 
 impl DeployConfigUpdate {
@@ -54,6 +61,8 @@ impl DeployConfigUpdate {
             && self.binary_name.is_none()
             && self.build_target.is_none()
             && self.shared_lib_path.is_none()
+            && self.publish_target.is_none()
+            && self.site_url.is_none()
     }
 }
 
@@ -74,5 +83,20 @@ mod tests {
         };
 
         assert!(!payload.is_empty());
+    }
+
+    #[test]
+    fn publish_fields_count_and_serialize() {
+        let payload = DeployConfigUpdate {
+            publish_target: Some("artifact".to_string()),
+            site_url: Some("https://example.com".to_string()),
+            ..DeployConfigUpdate::default()
+        };
+
+        assert!(!payload.is_empty());
+        let value = serde_json::to_value(&payload).unwrap();
+        assert_eq!(value["publish_target"], json!("artifact"));
+        assert_eq!(value["site_url"], json!("https://example.com"));
+        assert!(value.get("kind").is_none(), "unset fields are left out");
     }
 }
