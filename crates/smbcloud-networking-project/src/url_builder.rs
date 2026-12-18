@@ -145,6 +145,27 @@ pub(crate) fn build_project_deployment(
     url_builder.build()
 }
 
+/// `/v1/frontend_apps/:id/domains`, plus `/:domain_id` and an optional action.
+pub(crate) fn build_frontend_app_domains_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    frontend_app_id: &str,
+    domain_id: Option<i64>,
+    action: Option<&str>,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/frontend_apps");
+    url_builder.add_route(frontend_app_id);
+    url_builder.add_route("domains");
+    if let Some(domain_id) = domain_id {
+        url_builder.add_route(&domain_id.to_string());
+    }
+    if let Some(action) = action {
+        url_builder.add_route(action);
+    }
+    url_builder.build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
