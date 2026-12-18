@@ -65,6 +65,9 @@ use {
         crud_deploy_repo_create::create_deploy_repo,
         crud_frontend_app_create::create_frontend_app,
         crud_frontend_app_deploy_config::get_deploy_config,
+        crud_frontend_app_domains::{
+            add_app_domain, list_app_domains, remove_app_domain, verify_app_domain,
+        },
         crud_frontend_app_read::{get_frontend_app, get_frontend_apps_by_project},
         crud_frontend_app_update_deploy_config::update_deploy_config,
         crud_project_create::create_project,
@@ -823,6 +826,32 @@ struct DeployRepoNewArgs {
     /// monorepos, whose apps pick their own runner.
     #[serde(default)]
     runner: Option<McpRunner>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainListArgs {
+    /// The frontend app whose custom domains to list.
+    frontend_app_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainAddArgs {
+    /// The frontend app to serve on the domain.
+    frontend_app_id: String,
+    /// A domain the app's project has verified (or a subdomain of one), e.g.
+    /// `example.com` or `app.example.com`.
+    name: String,
+    /// On an apex, also add `www.<apex>` redirecting to it.
+    #[serde(default)]
+    with_www_redirect: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainIdArgs {
+    /// The frontend app the domain belongs to.
+    frontend_app_id: String,
+    /// The domain id, from `app_domain_list`.
+    domain_id: i64,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2410,6 +2439,93 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List a frontend app's custom domains as JSON `{domains, server, \
+                       available}`: each domain's status (invalid_configuration, \
+                       issuing_certificate, valid, error), the DNS record it needs, and the \
+                       project's verified domains still free to add."
+    )]
+    async fn app_domain_list(
+        &self,
+        Parameters(args): Parameters<AppDomainListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = list_app_domains(self.environment, client(), token, &args.frontend_app_id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Serve a frontend app on a custom domain. The name must be a domain the \
+                       app's project has verified, or a subdomain of one. For a domain bought \
+                       through smbCloud Domains the DNS record is written for you; otherwise \
+                       create the `required_record` it returns. HTTPS follows once DNS \
+                       verifies. Changes live traffic. Returns the domain list as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_add(
+        &self,
+        Parameters(args): Parameters<AppDomainAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = add_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            &args.name,
+            args.with_www_redirect,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Recheck a custom domain's DNS now, after creating its record. Returns \
+                       the domain list as JSON."
+    )]
+    async fn app_domain_verify(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = verify_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Stop serving a frontend app on a custom domain. Domains redirecting to \
+                       it serve the app again. Changes live traffic. Returns the domain list \
+                       as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_remove(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = remove_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
                        paths, build commands), returned as JSON."
     )]
@@ -2673,6 +2789,10 @@ mod tests {
             "deploy_repo_new",
             "deploy_config_show",
             "deploy_config_update",
+            "app_domain_list",
+            "app_domain_add",
+            "app_domain_verify",
+            "app_domain_remove",
             "deploy",
             "migrate",
             "tenant_list",
