@@ -44,6 +44,9 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
     print_field("Kind", tenant.kind.to_string());
     print_field("Your role", tenant.role.to_string());
     print_field("Projects", tenant.projects_count.to_string());
+    if !tenant.incubated_services.is_empty() {
+        print_field("Incubated services", tenant.incubated_services.join(", "));
+    }
     if let Some(default_project) = &tenant.default_project {
         print_field(
             "Default project",
