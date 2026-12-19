@@ -24,6 +24,10 @@ for key in clientSecret client_secret test_credentials reviewer_instructions; do
 done
 jq -e '[.mcpServers[] | select((.headers // {}) | length > 0)] | length == 0' "$src/mcp.json" >/dev/null \
   || fail "an MCP server sets headers; public submissions reject them"
+jq -e '[.mcpServers[] | select(.extensions["com.openai"].auth.type == "oauth")
+        | select(.extensions["com.openai"].auth | (.authorizationUrl and .tokenUrl and .registrationUrl) | not)]
+        | length == 0' "$src/mcp.json" >/dev/null \
+  || fail "an OAuth server must declare authorizationUrl, tokenUrl and registrationUrl (the portal rejects it otherwise)"
 grep -rqiE 'mcp add|--mcp|claude_desktop_config' "$src" \
   && fail "the package tells users to add another MCP server"
 
