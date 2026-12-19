@@ -10,6 +10,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: write
 
 env:
   PROJECT_NAME: smb
@@ -179,6 +180,13 @@ jobs:
             echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          # The OpenAI plugin check compares against the previous tag.
+          fetch-depth: 0
+
       - name: Download binary artifacts
         uses: actions/download-artifact@v7
         with:
@@ -193,6 +201,31 @@ jobs:
           path: release
           merge-multiple: true
 
+      # OpenAI has no upload API, so the plugin ZIP is built here and attached to
+      # the release; a person uploads it at platform.openai.com/plugins only when
+      # the listing changed (see docs/openai-plugin.md).
+      - name: Package OpenAI plugin
+        id: openai_plugin
+        shell: bash
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          package_output="$(scripts/package-openai-plugin.sh)"
+          zip_path="$(printf '%s\n' "$package_output" | head -n 1)"
+          cp "$zip_path" release/
+          echo "zip=$(basename "$zip_path")" >> "$GITHUB_OUTPUT"
+
+          previous="$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)"
+          changed="$(scripts/openai-plugin-changed.sh "${previous:-none}" "$TAG")"
+          if [ -n "$changed" ]; then
+            {
+              echo "changed<<EOF"
+              echo "$changed"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          fi
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -202,6 +235,39 @@ jobs:
           # format as the "Generate release notes" button on the web UI, so
           # nobody has to fill the release body in by hand after the fact.
           generate_release_notes: true
+
+      - name: Open OpenAI plugin upload issue
+        if: steps.openai_plugin.outputs.changed != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          ZIP: ${{ steps.openai_plugin.outputs.zip }}
+          PREVIOUS: ${{ steps.openai_plugin.outputs.previous }}
+          CHANGED: ${{ steps.openai_plugin.outputs.changed }}
+        run: |
+          {
+            echo "The OpenAI plugin listing changed since ${PREVIOUS:-the first release}. OpenAI has no upload API, so the ZIP has to be uploaded by hand."
+            echo
+            echo "ZIP: https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ZIP}"
+            echo
+            echo "Changed files:"
+            echo
+            while IFS= read -r file; do
+              printf -- '- %s\n' "\`$file\`"
+            done <<<"$CHANGED"
+            echo
+            echo "- [ ] Upload the ZIP at https://platform.openai.com/plugins (Upload plugin to make changes)"
+            echo "- [ ] Fix any Metadata & Skills findings"
+            echo "- [ ] Submit for review and answer the attestations"
+            echo "- [ ] After approval, press Publish plugin, then install it and make one call"
+            echo
+            echo "Server-side tool changes need no upload; see docs/openai-plugin.md."
+          } > issue-body.md
+          gh issue create \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Upload OpenAI plugin ${TAG}" \
+            --body-file issue-body.md
 
       # These channels all publish somewhere outside this repo (a tap, a
       # Scoop bucket, microsoft/winget-pkgs) and every one of them reads
