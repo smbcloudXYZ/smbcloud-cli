@@ -45,6 +45,7 @@ use {
         mail_app::{
             create_mail_app, delete_mail_app, get_mail_app, get_mail_apps, update_mail_app,
         },
+        mail_dns::{check_mail_dns, publish_mail_dns},
         mail_inbox::{create_mail_inbox, delete_mail_inbox, send_test_email, update_mail_inbox},
         mail_message::{get_mail_message, get_mail_messages},
     },
@@ -533,6 +534,15 @@ struct MailAppListArgs {
 struct MailAppShowArgs {
     /// The mail app ID to show.
     id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct MailDnsPublishArgs {
+    /// The mail app ID.
+    id: String,
+    /// Also add the optional SPF and DMARC records. Defaults to false.
+    #[serde(default)]
+    optional: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1993,6 +2003,43 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List the DNS records a Mail app's domain needs (inbound MX, SES TXT, DKIM \
+                       CNAMEs, optional SPF and DMARC) and check each against the domain's own \
+                       nameservers and public DNS. Each record is present, propagating, missing, \
+                       wrong or unknown; an existing MX, SPF or DMARC is reported with its current \
+                       value and never changed. Returns JSON.",
+        annotations(read_only_hint = true)
+    )]
+    async fn mail_dns_check(
+        &self,
+        Parameters(args): Parameters<MailAppShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let dns = check_mail_dns(self.environment, client(), token, args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&dns)
+    }
+
+    #[tool(
+        description = "Add the missing DNS records of a Mail app's domain, for a domain bought \
+                       through smbCloud whose registrar has a DNS API. Writes DNS. Never replaces \
+                       an existing MX, SPF or DMARC record. Where publishing is not possible the \
+                       answer says why and the records must be added by hand. Returns what was \
+                       published, what was left and the fresh check as JSON."
+    )]
+    async fn mail_dns_publish(
+        &self,
+        Parameters(args): Parameters<MailDnsPublishArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let dns = publish_mail_dns(self.environment, client(), token, args.id, args.optional)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&dns)
+    }
+
+    #[tool(
         description = "Create a Mail app for a domain under a project. Defaults to the \
                        currently selected project (`project_use`) if project_id is omitted. \
                        Returns the created Mail app as JSON."
@@ -2816,6 +2863,8 @@ mod tests {
             "billing_portal",
             "mail_list",
             "mail_show",
+            "mail_dns_check",
+            "mail_dns_publish",
             "mail_new",
             "mail_update",
             "mail_delete",
@@ -3048,7 +3097,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 25] = [
+        const READ_ONLY: [&str; 26] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -3063,6 +3112,7 @@ mod tests {
             "frontend_app_list",
             "frontend_app_show",
             "gresiq_app_list",
+            "mail_dns_check",
             "mail_list",
             "mail_message_list",
             "mail_message_show",

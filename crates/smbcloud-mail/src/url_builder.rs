@@ -104,3 +104,19 @@ pub(crate) fn build_mail_message_url(
     url_builder.add_route(message_id);
     url_builder.build()
 }
+
+pub(crate) fn build_mail_dns_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    mail_app_id: &str,
+    action: Option<&str>,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/mail_apps");
+    url_builder.add_route(mail_app_id);
+    url_builder.add_route("dns");
+    if let Some(action) = action {
+        url_builder.add_route(action);
+    }
+    url_builder.build()
+}

@@ -1,6 +1,6 @@
 use console::style;
 use smbcloud_email_sdk::EmailMessage;
-use smbcloud_model::mail::{MailApp, MailInbox, MailMessage, MailTestEmailDelivery};
+use smbcloud_model::mail::{MailApp, MailDns, MailInbox, MailMessage, MailTestEmailDelivery};
 use std::collections::HashMap;
 
 fn print_heading(title: &str) {
@@ -200,4 +200,64 @@ pub(crate) fn print_mail_message_detail(message: &MailMessage) {
     print_optional_field("Text body", message.text_body.as_deref());
     print_optional_field("HTML body", message.html_body.as_deref());
     print_string_map("Headers", &message.headers_json);
+}
+
+fn dns_status_label(status: Option<&str>) -> console::StyledObject<&'static str> {
+    match status {
+        Some("present") => style("present").green(),
+        Some("propagating") => style("propagating").yellow(),
+        Some("missing") => style("missing").red(),
+        Some("wrong") => style("wrong value").red(),
+        Some(_) => style("unknown").dim(),
+        None => style("not checked").dim(),
+    }
+}
+
+/// The records a mail domain needs, one per line, with how each stands.
+pub(crate) fn print_mail_dns(dns: &MailDns) {
+    print_heading(&format!("DNS records for {}", dns.domain));
+
+    for record in &dns.records {
+        let optional = if record.required { "" } else { " (optional)" };
+        println!(
+            "{:<12} {:<5} {} {}{}",
+            dns_status_label(record.status.as_deref()),
+            record.kind,
+            record.name.as_deref().unwrap_or("-"),
+            record
+                .value
+                .as_deref()
+                .unwrap_or("(issued after the domain is verified in SES)"),
+            optional,
+        );
+        if record.status.as_deref() == Some("wrong") && !record.existing.is_empty() {
+            println!("             currently: {}", record.existing.join(", "));
+        }
+        if let Some(note) = record.note.as_deref() {
+            println!("             {note}");
+        }
+    }
+
+    for published in &dns.published {
+        println!(
+            "{} {} {}",
+            style("published").green(),
+            published.kind,
+            published.fqdn.as_deref().unwrap_or("-")
+        );
+    }
+    for skipped in dns.skipped.iter().filter(|s| s.reason != "Already there.") {
+        println!(
+            "{} {} {}: {}",
+            style("left alone").yellow(),
+            skipped.kind,
+            skipped.fqdn.as_deref().unwrap_or("-"),
+            skipped.reason
+        );
+    }
+    if !dns.can_publish {
+        if let Some(reason) = dns.publish_blocked_reason.as_deref() {
+            println!("\n{reason}");
+        }
+    }
 }

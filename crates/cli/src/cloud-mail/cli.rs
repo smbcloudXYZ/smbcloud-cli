@@ -12,6 +12,24 @@ pub enum Commands {
         #[clap(long, required = true)]
         id: String,
     },
+    #[clap(
+        about = "Show the DNS records a mail app's domain needs and check them.",
+        long_about = "Lists the records a mail app's domain needs (inbound MX, SES verification TXT, \
+                      DKIM CNAMEs, optional SPF and DMARC) and checks each against the domain's own \
+                      nameservers and public DNS: present, propagating, missing, wrong or unknown. \
+                      An existing MX, SPF or DMARC record is reported, never replaced. With \
+                      --publish, missing records are added where the registrar has a DNS API."
+    )]
+    Dns {
+        #[clap(long, required = true)]
+        id: String,
+        /// Add the missing records, for a domain bought through smbCloud whose registrar allows it.
+        #[clap(long)]
+        publish: bool,
+        /// With --publish, also add the optional SPF and DMARC records.
+        #[clap(long, requires = "publish")]
+        optional: bool,
+    },
     #[clap(about = "Create a mail app.")]
     New {
         #[clap(long, required = true)]

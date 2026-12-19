@@ -43,6 +43,70 @@ impl Display for MailMessageStatus {
     }
 }
 
+/// One DNS record a Mail app's domain needs, with the result of the last check.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailDnsRecord {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Relative to the Mail domain, `@` for the domain itself. `None` while the
+    /// value has not been issued yet.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub fqdn: Option<String>,
+    #[serde(default)]
+    pub value: Option<String>,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default)]
+    pub note: Option<String>,
+    /// `present`, `propagating`, `missing`, `wrong` or `unknown`. `None` on the
+    /// plain list, before a check has run.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// What is at the name now, when it is not the expected value.
+    #[serde(default)]
+    pub existing: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailDnsSkipped {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub fqdn: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailDnsPublished {
+    pub key: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub fqdn: Option<String>,
+}
+
+/// The DNS records of a Mail app and, for a check or a publish, how each stands.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailDns {
+    pub domain: String,
+    #[serde(default)]
+    pub registrar: Option<String>,
+    #[serde(default)]
+    pub can_publish: bool,
+    #[serde(default)]
+    pub publish_blocked_reason: Option<String>,
+    pub records: Vec<MailDnsRecord>,
+    /// Only in the answer to a publish.
+    #[serde(default)]
+    pub published: Vec<MailDnsPublished>,
+    #[serde(default)]
+    pub skipped: Vec<MailDnsSkipped>,
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct MailApp {
     // UUIDs, not sequence numbers. The API moved mail_apps, mail_inboxes and
@@ -225,5 +289,29 @@ mod tests {
         let unpaid: MailApp = serde_json::from_value(payload).unwrap();
         assert_eq!(unpaid.billing_active, Some(false));
         assert_eq!(unpaid.billing_status.as_deref(), Some("inactive"));
+    }
+
+    #[test]
+    fn mail_dns_reads_a_check_and_tolerates_missing_fields() {
+        let payload = serde_json::json!({
+            "domain": "example.com",
+            "registrar": null,
+            "can_publish": false,
+            "publish_blocked_reason": "Add the records by hand.",
+            "records": [
+                {"key": "mx", "type": "MX", "name": "@", "fqdn": "example.com",
+                 "value": "10 inbound-smtp.eu-north-1.amazonaws.com", "required": true,
+                 "note": null, "status": "wrong", "existing": ["10 mx1.example.net"]},
+                {"key": "ses_txt", "type": "TXT", "name": "_amazonses", "fqdn": null,
+                 "value": null, "required": true, "status": null, "existing": []}
+            ]
+        });
+
+        let dns: MailDns = serde_json::from_value(payload).unwrap();
+
+        assert_eq!(dns.records[0].status.as_deref(), Some("wrong"));
+        assert_eq!(dns.records[0].existing, vec!["10 mx1.example.net"]);
+        assert!(dns.records[1].value.is_none());
+        assert!(dns.published.is_empty());
     }
 }

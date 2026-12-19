@@ -5,7 +5,7 @@ use crate::{
         cli::{Commands, InboxCommands, MessageCommands},
         current_project::{resolve_optional_project_id, resolve_required_project_id},
         render::{
-            print_mail_app_detail, print_mail_apps, print_mail_inbox_detail,
+            print_mail_app_detail, print_mail_apps, print_mail_dns, print_mail_inbox_detail,
             print_mail_message_detail, print_mail_messages, print_mail_test_delivery,
             print_sent_email,
         },
@@ -17,6 +17,7 @@ use crate::{
 use anyhow::{anyhow, Result};
 use smbcloud_mail::{
     mail_app::{create_mail_app, delete_mail_app, get_mail_app, get_mail_apps, update_mail_app},
+    mail_dns::{check_mail_dns, publish_mail_dns},
     mail_inbox::{create_mail_inbox, delete_mail_inbox, send_test_email, update_mail_inbox},
     mail_message::{get_mail_message, get_mail_messages},
 };
@@ -30,6 +31,11 @@ pub async fn process_mail(env: Environment, commands: Commands) -> Result<Comman
     match commands {
         Commands::List { project_id } => process_mail_list(env, project_id).await,
         Commands::Show { id } => process_mail_show(env, id).await,
+        Commands::Dns {
+            id,
+            publish,
+            optional,
+        } => process_mail_dns(env, id, publish, optional).await,
         Commands::New {
             name,
             domain,
@@ -151,6 +157,33 @@ async fn process_mail_show(env: Environment, id: String) -> Result<CommandResult
 
     spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
     print_mail_app_detail(&mail_app);
+
+    Ok(done_result("Done."))
+}
+
+async fn process_mail_dns(
+    env: Environment,
+    id: String,
+    publish: bool,
+    optional: bool,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let mail_app_id = normalize_required("mail app id", id)?;
+    let mut spinner = loading_spinner(if publish {
+        "Publishing DNS records"
+    } else {
+        "Checking DNS records"
+    });
+
+    let dns = if publish {
+        publish_mail_dns(env, client(), access_token, mail_app_id, optional).await
+    } else {
+        check_mail_dns(env, client(), access_token, mail_app_id).await
+    }
+    .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Done."));
+    print_mail_dns(&dns);
 
     Ok(done_result("Done."))
 }
