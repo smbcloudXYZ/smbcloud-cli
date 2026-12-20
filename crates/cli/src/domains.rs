@@ -259,6 +259,48 @@ pub(crate) async fn show(env: Environment, token: &str, id: &str) -> Result<Doma
     Ok(envelope.registration)
 }
 
+/// One DNS record to make exist. `name` is relative to the domain (`@`, `www`).
+#[derive(Debug, serde::Serialize, Deserialize, schemars::JsonSchema)]
+pub struct DnsRecordInput {
+    /// A, AAAA, CNAME, MX or TXT.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    pub content: String,
+    /// Seconds, or 1 for the provider's automatic TTL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl: Option<u32>,
+    /// MX priority.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<u16>,
+}
+
+/// The zone and records of a registered name.
+pub(crate) async fn dns_list(env: Environment, token: &str, id: &str) -> Result<serde_json::Value> {
+    let url = registrar_url(
+        env,
+        &format!("registrations/{}/dns_records", id_segment(id)?),
+        &[],
+    );
+    send(authorized(Client::new().get(url), token)).await
+}
+
+/// Makes the records exist: creates what is missing, updates what differs and
+/// deletes nothing.
+pub(crate) async fn dns_set(
+    env: Environment,
+    token: &str,
+    id: &str,
+    records: &[DnsRecordInput],
+) -> Result<serde_json::Value> {
+    let url = registrar_url(
+        env,
+        &format!("registrations/{}/dns_records", id_segment(id)?),
+        &[],
+    );
+    send(authorized(Client::new().put(url), token).json(&json!({ "records": records }))).await
+}
+
 pub(crate) async fn get_contact(
     env: Environment,
     token: &str,
@@ -517,6 +559,21 @@ mod tests {
         assert_eq!(searchable(" Example.SE ").unwrap(), "example.se");
         assert!(searchable("a&tenant_id=1").is_err());
         assert!(searchable("").is_err());
+    }
+
+    #[test]
+    fn a_dns_record_serialises_the_way_the_api_reads_it() {
+        let record = DnsRecordInput {
+            kind: "A".into(),
+            name: "@".into(),
+            content: "203.0.113.7".into(),
+            ttl: None,
+            priority: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&record).unwrap(),
+            json!({"type": "A", "name": "@", "content": "203.0.113.7"})
+        );
     }
 
     #[test]

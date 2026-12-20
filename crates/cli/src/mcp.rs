@@ -377,6 +377,14 @@ struct DomainsShowArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsDnsSetArgs {
+    /// The purchase id of the registered domain.
+    id: String,
+    /// Records to make exist, at most 50.
+    records: Vec<crate::domains::DnsRecordInput>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainVerifyArgs {
     /// The domain name, as added to the project.
     name: String,
@@ -1651,6 +1659,41 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List the DNS zone of a domain bought through smbCloud Domains: its \
+                       nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
+                       domain must be registered.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_dns_list(
+        &self,
+        Parameters(args): Parameters<DomainsShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_list(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
+        description = "Make DNS records exist on a domain bought through smbCloud Domains: \
+                       creates what is missing and updates what differs, deletes nothing. \
+                       `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
+                       Changes live traffic. Returns the zone and the records as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_dns_set(
+        &self,
+        Parameters(args): Parameters<DomainsDnsSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_set(self.environment, &token, &args.id, &args.records)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
         description = "Prove a project's domain is the team's. By default it checks the \
                        proof TXT record the DNS already publishes. With `cloudflare` true it \
                        first publishes that record in the domain's Cloudflare zone, using the \
@@ -2903,6 +2946,8 @@ mod tests {
             "domains_buy",
             "domains_list",
             "domains_show",
+            "domains_dns_list",
+            "domains_dns_set",
             "domain_verify",
             "domains_contact_get",
             "domains_contact_set",
@@ -3092,25 +3137,27 @@ mod tests {
                 || tool.name == "admin_settings_set"
                 || tool.name == "domains_buy"
                 || tool.name == "domains_contact_set"
+                || tool.name == "domains_dns_set"
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 11);
+        assert_eq!(checked, 12);
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 25] = [
+        const READ_ONLY: [&str; 26] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "deploy_plan",
             "deployment_show",
             "deployments",
+            "domains_dns_list",
             "domains_list",
             "domains_search",
             "domains_show",
