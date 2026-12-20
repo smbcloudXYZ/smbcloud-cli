@@ -16,6 +16,7 @@ name: Tests
 #                   Ruby), then installed and required on native runners; the
 #                   source gem is built, its file list checked and installed
 #   - nuget       → .NET tool launcher build         (SmbCloud.Cli)
+#   - openai      → plugin ZIP packaging             (packaging/openai)
 #   - workflows   → actionlint (release workflows cannot run in CI)
 
 on:
@@ -56,6 +57,7 @@ jobs:
       nuget: ${{ steps.filter.outputs.nuget }}
       gems: ${{ steps.filter.outputs.gems }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      openai_plugin: ${{ steps.filter.outputs.openai_plugin }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -119,6 +121,11 @@ jobs:
               - ".github/workflows/ci.yml"
             workflows:
               - ".github/workflows/**"
+            openai_plugin:
+              - "packaging/openai/**"
+              - "scripts/package-openai-plugin.sh"
+              - "scripts/openai-plugin-changed.sh"
+              - ".github/workflows/ci.yml"
 
   # ── Rust workspace ──────────────────────────────────────────────────────────
   test-rust:
@@ -346,6 +353,32 @@ jobs:
 
       - name: Build .NET tool launcher
         run: dotnet build packaging/nuget/smbcloud-cli/SmbCloud.Cli.csproj --configuration Release
+
+  # ── OpenAI plugin ───────────────────────────────────────────────────────────
+  # The listing is uploaded by hand, so a manifest the packager refuses would
+  # otherwise only show up on release day.
+  check-openai-plugin:
+    name: OpenAI plugin — package ZIP
+    needs: changes
+    if: needs.changes.outputs.openai_plugin == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Build the plugin ZIP
+        run: scripts/package-openai-plugin.sh
+
+      - name: Check the ZIP keeps its files at the archive root
+        shell: bash
+        run: |
+          listing="$(unzip -Z1 dist/smbcloud-openai-plugin-*.zip)"
+          for f in plugin.json mcp.json; do
+            grep -qx "$f" <<<"$listing" || { echo "::error::$f is not at the ZIP root"; exit 1; }
+          done
+
+      - name: Check plugin and release versions agree
+        run: node scripts/check-release-versions.mjs
 
   # ── Ruby Gems ───────────────────────────────────────────────────────────────
   # Cross-builds each gem like release-sdk-gem.yml, but against the workspace
@@ -597,6 +630,7 @@ jobs:
       - check-python-sdk
       - check-npm-sdk
       - check-nuget-tool
+      - check-openai-plugin
       - check-ruby-gems
       - smoke-test-ruby-gems
       - check-ruby-source-gems

@@ -208,6 +208,8 @@ mod tests {
             projects_count: 1,
             default_project: None,
             current: false,
+            internal: false,
+            incubated_services: Vec::new(),
             created_at: chrono::Utc::now(),
         }
     }

@@ -66,6 +66,13 @@ pub struct Tenant {
     /// Whether this is the tenant currently selected for the CLI session.
     #[serde(default)]
     pub current: bool,
+    /// smbCloud's own team. Incubated services are open to it by default.
+    #[serde(default)]
+    pub internal: bool,
+    /// Incubated services this team may use, such as `run` or `flags`. A team
+    /// that is not let in gets a 403 from those endpoints.
+    #[serde(default)]
+    pub incubated_services: Vec<String>,
     pub created_at: DateTime<Utc>,
 }
 

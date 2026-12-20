@@ -65,6 +65,9 @@ use {
         crud_deploy_repo_create::create_deploy_repo,
         crud_frontend_app_create::create_frontend_app,
         crud_frontend_app_deploy_config::get_deploy_config,
+        crud_frontend_app_domains::{
+            add_app_domain, list_app_domains, remove_app_domain, verify_app_domain,
+        },
         crud_frontend_app_read::{get_frontend_app, get_frontend_apps_by_project},
         crud_frontend_app_update_deploy_config::update_deploy_config,
         crud_project_create::create_project,
@@ -310,6 +313,110 @@ struct GresiqAppCreateArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsListArgs {
+    /// Only this namespace, for example `mail`.
+    namespace: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsGetArgs {
+    /// The setting key.
+    key: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AdminSettingsSetArgs {
+    /// The setting key.
+    key: String,
+    /// The new value, as JSON of the setting's type.
+    value: serde_json::Value,
+    /// Required for a setting marked `danger`.
+    confirm: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsSearchArgs {
+    /// A name, or a word to try under several extensions.
+    query: String,
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsQuoteArgs {
+    /// The domain name.
+    name: String,
+    /// Years to register. Defaults to the registry's minimum.
+    years: Option<i32>,
+    /// Project to add the domain to.
+    project_id: Option<i64>,
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsBuyArgs {
+    /// The id `domains_quote` returned.
+    quote_id: String,
+    /// The quoted price in cents.
+    accept_price_cents: i64,
+    /// True only once the user has accepted the domain terms and the registry's rules.
+    accept_terms: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsTenantArgs {
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsShowArgs {
+    /// The purchase id.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsDnsSetArgs {
+    /// The purchase id of the registered domain.
+    id: String,
+    /// Records to make exist, at most 50.
+    records: Vec<crate::domains::DnsRecordInput>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainVerifyArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+    /// Publish the proof record through Cloudflare. The token is read from the
+    /// CLOUDFLARE_API_TOKEN variable of this server's environment, never from here.
+    cloudflare: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsContactSetArgs {
+    /// Team ID. Defaults to the selected team.
+    tenant_id: Option<i64>,
+    organization_name: Option<String>,
+    first_name: String,
+    last_name: String,
+    address1: String,
+    address2: Option<String>,
+    city: String,
+    state_province: String,
+    postal_code: String,
+    /// Two-letter country code.
+    country: String,
+    /// Like `+1.4155551234`.
+    phone: String,
+    email: String,
+    /// Swedish organisation or personal number. Required in Sweden.
+    registrant_number: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct FlagsListArgs {
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
@@ -341,6 +448,8 @@ struct FlagsUpsertArgs {
     emails: Option<Vec<String>>,
     /// Email domains the flag is on for. Replaces the existing list.
     domains: Option<Vec<String>>,
+    /// Ids of the teams the flag is on for. Replaces the existing list.
+    tenants: Option<Vec<i64>>,
     /// A stable share of all users, 0 to 100.
     percent: Option<u8>,
 }
@@ -377,6 +486,26 @@ struct TenantUpdateArgs {
 struct TenantDeleteArgs {
     /// The tenant ID to delete. Must be an organization tenant — the
     /// personal tenant can't be deleted.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantDeployPlanArgs {
+    /// The tenant ID whose Deploy plan to read.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantDeployUpgradeArgs {
+    /// The tenant ID to buy the plan for.
+    id: String,
+    /// The plan to buy: `pro` or `team`.
+    plan: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantBillingArgs {
+    /// The tenant ID whose billing portal to open.
     id: String,
 }
 
@@ -721,6 +850,32 @@ struct DeployRepoNewArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainListArgs {
+    /// The frontend app whose custom domains to list.
+    frontend_app_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainAddArgs {
+    /// The frontend app to serve on the domain.
+    frontend_app_id: String,
+    /// A domain the app's project has verified (or a subdomain of one), e.g.
+    /// `example.com` or `app.example.com`.
+    name: String,
+    /// On an apex, also add `www.<apex>` redirecting to it.
+    #[serde(default)]
+    with_www_redirect: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainIdArgs {
+    /// The frontend app the domain belongs to.
+    frontend_app_id: String,
+    /// The domain id, from `app_domain_list`.
+    domain_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DeployConfigShowArgs {
     /// The frontend app ID whose server-side deploy config to show.
     frontend_app_id: String,
@@ -760,6 +915,14 @@ struct DeployConfigUpdateArgs {
     build_target: Option<String>,
     #[serde(default)]
     shared_lib_path: Option<String>,
+    /// `legacy_ssh` or `artifact`. A static site published with
+    /// `smb deploy --prebuilt` needs `artifact`; it needs hosted sites on the
+    /// team's Deploy plan.
+    #[serde(default)]
+    publish_target: Option<String>,
+    /// The https origin the site is served on, e.g. `https://example.com`.
+    #[serde(default)]
+    site_url: Option<String>,
 }
 
 impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
@@ -786,6 +949,8 @@ impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
             binary_name: args.binary_name,
             build_target: args.build_target,
             shared_lib_path: args.shared_lib_path,
+            publish_target: args.publish_target,
+            site_url: args.site_url,
         }
     }
 }
@@ -1265,7 +1430,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Create a smbCloud Flag, or change it if the key already exists. Only the \
-                       fields you pass are changed; `emails` and `domains` replace the existing \
+                       fields you pass are changed; `emails`, `domains` and `tenants` replace the existing \
                        list. Returns the flag as JSON."
     )]
     async fn flags_upsert(
@@ -1289,6 +1454,7 @@ impl SmbMcpServer {
             targets: smbcloud_model::flags::FlagTargetsInput {
                 emails: args.emails,
                 domains: args.domains,
+                tenants: args.tenants,
                 percent: args.percent,
             },
         };
@@ -1317,6 +1483,301 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         text_result("Flag deleted.")
+    }
+
+    // ── Platform settings (admin) ────────────────────────────────────────
+
+    #[tool(
+        description = "List platform settings as JSON, optionally for one namespace. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_list(
+        &self,
+        Parameters(args): Parameters<AdminSettingsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let settings = crate::admin_settings::list_settings(
+            self.environment,
+            &token,
+            args.namespace.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&settings)
+    }
+
+    #[tool(
+        description = "Show one platform setting by key, returned as JSON. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_get(
+        &self,
+        Parameters(args): Parameters<AdminSettingsGetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::admin_settings::get_setting(self.environment, &token, &args.key)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&setting)
+    }
+
+    #[tool(
+        description = "Show the latest platform setting changes, newest first. Admin only.",
+        annotations(read_only_hint = true)
+    )]
+    async fn admin_settings_changes(
+        &self,
+        Parameters(args): Parameters<AdminSettingsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let changes = crate::admin_settings::list_changes(
+            self.environment,
+            &token,
+            args.namespace.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&changes)
+    }
+
+    #[tool(
+        description = "Change a platform setting for the whole platform. Read it first. A \
+                       setting marked `danger` also needs `confirm: true`. Admin only.",
+        annotations(destructive_hint = true)
+    )]
+    async fn admin_settings_set(
+        &self,
+        Parameters(args): Parameters<AdminSettingsSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::admin_settings::set_setting(
+            self.environment,
+            &token,
+            &args.key,
+            &args.value,
+            args.confirm.unwrap_or(false),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&setting)
+    }
+
+    // ── Domains ──────────────────────────────────────────────────────────
+
+    #[tool(
+        description = "Check domain names and prices for a team, as JSON. Prices are cents.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_search(
+        &self,
+        Parameters(args): Parameters<DomainsSearchArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let found = crate::domains::search(self.environment, &token, tenant, &args.query)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&found)
+    }
+
+    #[tool(description = "Hold a price for a domain name for a few minutes. Charges nothing.")]
+    async fn domains_quote(
+        &self,
+        Parameters(args): Parameters<DomainsQuoteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let quote = crate::domains::quote(
+            self.environment,
+            &token,
+            tenant,
+            &args.name,
+            args.years,
+            args.project_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&quote)
+    }
+
+    #[tool(
+        description = "Buy a quoted domain name. This charges the team's default payment \
+                       method. Show the user the name, price, term and terms \
+                       (https://smbcloudmail.com/terms#domains) and get their go first.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_buy(
+        &self,
+        Parameters(args): Parameters<DomainsBuyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let registration = crate::domains::buy(
+            self.environment,
+            &token,
+            &args.quote_id,
+            args.accept_price_cents,
+            args.accept_terms,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&registration)
+    }
+
+    #[tool(
+        description = "List a team's domain purchases as JSON. `state` 4 is registered, \
+                       5 failed and 7 refunded.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_list(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let registrations = crate::domains::list(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&registrations)
+    }
+
+    #[tool(
+        description = "Show one domain purchase as JSON.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_show(
+        &self,
+        Parameters(args): Parameters<DomainsShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let registration = crate::domains::show(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&registration)
+    }
+
+    #[tool(
+        description = "List the DNS zone of a domain bought through smbCloud Domains: its \
+                       nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
+                       domain must be registered.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_dns_list(
+        &self,
+        Parameters(args): Parameters<DomainsShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_list(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
+        description = "Make DNS records exist on a domain bought through smbCloud Domains: \
+                       creates what is missing and updates what differs, deletes nothing. \
+                       `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
+                       Changes live traffic. Returns the zone and the records as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_dns_set(
+        &self,
+        Parameters(args): Parameters<DomainsDnsSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_set(self.environment, &token, &args.id, &args.records)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
+        description = "Prove a project's domain is the team's. By default it checks the \
+                       proof TXT record the DNS already publishes. With `cloudflare` true it \
+                       first publishes that record in the domain's Cloudflare zone, using the \
+                       CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
+                       DNS Edit on that one zone). Never ask the user to paste a token here."
+    )]
+    async fn domain_verify(
+        &self,
+        Parameters(args): Parameters<DomainVerifyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let domain = if args.cloudflare.unwrap_or(false) {
+            let cloudflare_token = std::env::var(crate::domains::CLOUDFLARE_TOKEN_ENV)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    to_error_data(anyhow::anyhow!(
+                        "Set {} in the environment this MCP server runs in, then try again.",
+                        crate::domains::CLOUDFLARE_TOKEN_ENV
+                    ))
+                })?;
+            crate::domains::verify_through_cloudflare(
+                self.environment,
+                &token,
+                &project,
+                &args.name,
+                &cloudflare_token,
+            )
+            .await
+        } else {
+            crate::domains::verify_project_domain(self.environment, &token, &project, &args.name)
+                .await
+        }
+        .map_err(to_error_data)?;
+        json_result(&domain)
+    }
+
+    #[tool(description = "Show a team's registrant contact. It holds personal data.")]
+    async fn domains_contact_get(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let contact = crate::domains::get_contact(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&contact)
+    }
+
+    #[tool(
+        description = "Save a team's registrant contact, replacing the whole of it. Plain \
+                       ASCII only. Use details the user gave; never make any up.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_contact_set(
+        &self,
+        Parameters(args): Parameters<DomainsContactSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let contact = smbcloud_model::domains::RegistrantContact {
+            organization_name: args.organization_name,
+            first_name: args.first_name,
+            last_name: args.last_name,
+            address1: args.address1,
+            address2: args.address2,
+            city: args.city,
+            state_province: args.state_province,
+            postal_code: args.postal_code,
+            country: args.country,
+            phone: args.phone,
+            email: args.email,
+            registrant_number: args.registrant_number,
+        };
+        let saved = crate::domains::set_contact(self.environment, &token, tenant, &contact)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&saved)
     }
 
     // ── Tenants ──────────────────────────────────────────────────────────
@@ -1442,6 +1903,74 @@ impl SmbMcpServer {
         .await
         .map_err(to_error_data)?;
         json_result(&methods)
+    }
+
+    #[tool(
+        description = "Read a tenant's Deploy plan as JSON: the tier (0 hobby, 1 pro, 2 team, \
+                       3 enterprise, 4 first party), the app limit (null is unlimited), apps \
+                       used, whether managed sites and custom domains are included, and the \
+                       subscription status.",
+        annotations(read_only_hint = true)
+    )]
+    async fn deploy_plan(
+        &self,
+        Parameters(args): Parameters<TenantDeployPlanArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let plan = crate::tenant::tenant_client::get_deploy_plan(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&plan)
+    }
+
+    #[tool(
+        description = "Start a Deploy checkout for a tenant and return the page to open, as \
+                       JSON `{url}`. Plans are `pro` and `team`, with a 14-day trial. Owners \
+                       and admins only. Nothing is charged until the person finishes the page \
+                       in a browser; a tenant that already has a plan is told to use \
+                       `billing_portal` instead."
+    )]
+    async fn deploy_upgrade(
+        &self,
+        Parameters(args): Parameters<TenantDeployUpgradeArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let checkout = crate::tenant::tenant_client::start_deploy_checkout(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.plan,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&checkout)
+    }
+
+    #[tool(
+        description = "Open a tenant's billing portal and return the page to open, as JSON \
+                       `{url}`. The portal changes plans, shows invoices and cancels \
+                       subscriptions, so the person decides there. Owners and admins only."
+    )]
+    async fn billing_portal(
+        &self,
+        Parameters(args): Parameters<TenantBillingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let portal = crate::tenant::tenant_client::open_billing_portal(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&portal)
     }
 
     #[tool(
@@ -2018,6 +2547,93 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List a frontend app's custom domains as JSON `{domains, server, \
+                       available}`: each domain's status (invalid_configuration, \
+                       issuing_certificate, valid, error), the DNS record it needs, and the \
+                       project's verified domains still free to add."
+    )]
+    async fn app_domain_list(
+        &self,
+        Parameters(args): Parameters<AppDomainListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = list_app_domains(self.environment, client(), token, &args.frontend_app_id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Serve a frontend app on a custom domain. The name must be a domain the \
+                       app's project has verified, or a subdomain of one. For a domain bought \
+                       through smbCloud Domains the DNS record is written for you; otherwise \
+                       create the `required_record` it returns. HTTPS follows once DNS \
+                       verifies. Changes live traffic. Returns the domain list as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_add(
+        &self,
+        Parameters(args): Parameters<AppDomainAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = add_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            &args.name,
+            args.with_www_redirect,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Recheck a custom domain's DNS now, after creating its record. Returns \
+                       the domain list as JSON."
+    )]
+    async fn app_domain_verify(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = verify_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Stop serving a frontend app on a custom domain. Domains redirecting to \
+                       it serve the app again. Changes live traffic. Returns the domain list \
+                       as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_remove(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = remove_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
                        paths, build commands), returned as JSON."
     )]
@@ -2281,6 +2897,10 @@ mod tests {
             "deploy_repo_new",
             "deploy_config_show",
             "deploy_config_update",
+            "app_domain_list",
+            "app_domain_add",
+            "app_domain_verify",
+            "app_domain_remove",
             "deploy",
             "migrate",
             "tenant_list",
@@ -2289,6 +2909,9 @@ mod tests {
             "tenant_update",
             "tenant_delete",
             "tenant_use",
+            "deploy_plan",
+            "deploy_upgrade",
+            "billing_portal",
             "mail_list",
             "mail_show",
             "mail_new",
@@ -2314,6 +2937,20 @@ mod tests {
             "flags_get",
             "flags_upsert",
             "flags_delete",
+            "admin_settings_list",
+            "admin_settings_get",
+            "admin_settings_changes",
+            "admin_settings_set",
+            "domains_search",
+            "domains_quote",
+            "domains_buy",
+            "domains_list",
+            "domains_show",
+            "domains_dns_list",
+            "domains_dns_set",
+            "domain_verify",
+            "domains_contact_get",
+            "domains_contact_set",
         ] {
             assert!(
                 names.contains(&cloud_only),
@@ -2497,21 +3134,33 @@ mod tests {
             tool.name.ends_with("_delete")
                 || tool.name == "project_init"
                 || tool.name == "run_runner_tags_set"
+                || tool.name == "admin_settings_set"
+                || tool.name == "domains_buy"
+                || tool.name == "domains_contact_set"
+                || tool.name == "domains_dns_set"
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 8);
+        assert_eq!(checked, 12);
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 18] = [
+        const READ_ONLY: [&str; 26] = [
+            "admin_settings_changes",
+            "admin_settings_get",
+            "admin_settings_list",
+            "deploy_plan",
             "deployment_show",
             "deployments",
+            "domains_dns_list",
+            "domains_list",
+            "domains_search",
+            "domains_show",
             "flags_get",
             "flags_list",
             "frontend_app_list",
