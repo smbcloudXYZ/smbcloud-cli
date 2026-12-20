@@ -58,6 +58,7 @@ impl SignInMethod {
             2 => "siGit Si",
             3 => "ChatGPT",
             4 => "Claude",
+            5 => "Onde",
             _ => "Another provider",
         }
     }
@@ -197,6 +198,21 @@ mod tests {
 
         assert_eq!(user.sign_in_summary().as_deref(), Some("GitHub, Claude"));
         assert_eq!(user.sign_in_methods.unwrap()[1].provider, 4);
+    }
+
+    #[test]
+    fn every_provider_the_api_has_is_named() {
+        let user: User = serde_json::from_value(user_json(json!({
+            "sign_in_methods": (0..=5)
+                .map(|provider| json!({ "provider": provider, "connected_at": "2026-12-18T19:06:59Z" }))
+                .collect::<Vec<_>>(),
+        })))
+        .unwrap();
+
+        assert_eq!(
+            user.sign_in_summary().as_deref(),
+            Some("GitHub, Google, siGit Si, ChatGPT, Claude, Onde")
+        );
     }
 
     #[test]
