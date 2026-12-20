@@ -10,6 +10,7 @@ use {
     anyhow::Result,
     log::debug,
     smbcloud_auth::logout::logout,
+    smbcloud_model::error_codes::{ErrorCode, ErrorResponse},
     smbcloud_network::environment::Environment,
     spinners::Spinner,
     std::fs,
@@ -59,14 +60,18 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
     );
     // An expired token or no network must not block removing the account
     // locally, but a token the server still honours deserves a warning.
-    let revoked = match logout(env, client(), account.token.clone()).await {
+    // `logout` reports a failed request (no network) as `Unknown` and any
+    // answer from the server, an expired session included, as `Unauthorized`.
+    let reached_server = match logout(env, client(), account.token.clone()).await {
         Ok(_) => true,
-        // A 401 means the session is already gone on the server.
-        Err(e) if e.to_string().contains("Unauthorized") => true,
-        Err(e) => {
-            debug!("Server sign-out failed: {e}");
+        Err(ErrorResponse::Error {
+            error_code: ErrorCode::Unknown,
+            message,
+        }) => {
+            debug!("Could not reach the server to sign out: {message}");
             false
         }
+        Err(_) => true,
     };
 
     let was_active = accounts.active == Some(id);
@@ -84,9 +89,9 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
         ),
         None => format!("Logged out {}.", highlight(&account.email)),
     };
-    if !revoked {
+    if !reached_server {
         msg.push_str(
-            " The server could not be reached, so the token stays valid there until it expires.",
+            " Could not reach the server, so the token stays valid there until it expires.",
         );
     }
     Ok(CommandResult {
