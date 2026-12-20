@@ -29,6 +29,9 @@ pub fn render_user(user: &User) {
         "Last updated",
         user.updated_at.format("%Y-%m-%d")
     );
+    if let Some(sign_in) = user.sign_in_summary() {
+        println!("  {:<14}{}", "Sign-in", sign_in);
+    }
     println!();
 }
 

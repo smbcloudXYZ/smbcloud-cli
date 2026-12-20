@@ -54,6 +54,12 @@ pub struct FlagFields {
     pub domains: Option<Vec<String>>,
     #[clap(
         long,
+        value_delimiter = ',',
+        help = "Team ids it is on for, comma separated. Replaces the list."
+    )]
+    pub tenants: Option<Vec<i64>>,
+    #[clap(
+        long,
         value_parser = clap::value_parser!(u8).range(0..=100),
         help = "A stable share of all users, 0 to 100."
     )]
@@ -79,6 +85,7 @@ impl FlagFields {
             targets: FlagTargetsInput {
                 emails: self.emails,
                 domains: self.domains,
+                tenants: self.tenants,
                 percent: self.percent,
             },
         }
@@ -165,7 +172,7 @@ pub async fn process_flags(env: Environment, commands: Commands) -> Result<Comma
             let input = fields.into_input(None);
             if input == FlagInput::default() {
                 return Err(anyhow!(
-                    "Pass at least one of --name, --description, --on, --off, --overridable, --not-overridable, --emails, --domains or --percent."
+                    "Pass at least one of --name, --description, --on, --off, --overridable, --not-overridable, --emails, --domains, --tenants or --percent."
                 ));
             }
             let flag = update_flag(env, &token, &project_id(env, project)?, &key, input).await?;
@@ -354,6 +361,15 @@ fn print_flag(flag: &Flag) {
     field("Overridable", flag.overridable.to_string());
     field("Emails", flag.targets.emails.join(", "));
     field("Domains", flag.targets.domains.join(", "));
+    field(
+        "Tenants",
+        flag.targets
+            .tenants
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
     field("Percent", flag.targets.percent.to_string());
 }
 

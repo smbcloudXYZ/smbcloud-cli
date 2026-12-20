@@ -165,6 +165,9 @@ fn build_payload(
         binary_name: project.binary_name.clone(),
         build_target: project.rust_target.clone(),
         shared_lib_path: project.shared_lib.clone(),
+        // Not part of .smb/config.toml, so a migrate leaves them as they are.
+        publish_target: None,
+        site_url: None,
     };
 
     // runner and deployment_method are always Some, so the payload is never
