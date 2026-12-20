@@ -257,7 +257,7 @@ pub async fn store_token(env: Environment, token: String) -> Result<()> {
             accounts.save(&dir)?;
             // The old file would otherwise outlive the account it belonged to.
             if let Some(path) = smb_token_file_path(env) {
-                let _ = std::fs::remove_file(path);
+                std::fs::remove_file(path)?;
             }
             Ok(())
         }
