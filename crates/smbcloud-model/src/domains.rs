@@ -90,6 +90,25 @@ pub struct RegistrantContact {
     pub registrant_number: Option<String>,
 }
 
+/// A domain a project has added, as the project's domains API returns it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDomain {
+    pub id: i64,
+    pub name: String,
+    /// Set once the team has proven it controls the name.
+    pub verified_at: Option<String>,
+    /// `managed` names are under a smbCloud zone and verify on their own.
+    pub managed: bool,
+    /// The record to publish to prove control, for names that are not managed.
+    pub challenge: Option<serde_json::Value>,
+}
+
+impl ProjectDomain {
+    pub fn is_verified(&self) -> bool {
+        self.verified_at.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
