@@ -8,6 +8,7 @@ use {
         ui::{fail_message, fail_symbol, highlight, prompt, succeed_message, succeed_symbol},
     },
     anyhow::Result,
+    log::debug,
     smbcloud_auth::logout::logout,
     smbcloud_network::environment::Environment,
     spinners::Spinner,
@@ -56,18 +57,26 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
         spinners::Spinners::SimpleDotsScrolling,
         succeed_message("Logging you out"),
     );
-    // Best effort: an expired token or no network must not block removing it
-    // locally.
-    let _ = logout(env, client(), account.token.clone()).await;
+    // An expired token or no network must not block removing the account
+    // locally, but a token the server still honours deserves a warning.
+    let revoked = match logout(env, client(), account.token.clone()).await {
+        Ok(_) => true,
+        // A 401 means the session is already gone on the server.
+        Err(e) if e.to_string().contains("Unauthorized") => true,
+        Err(e) => {
+            debug!("Server sign-out failed: {e}");
+            false
+        }
+    };
 
     let was_active = accounts.active == Some(id);
     let next = accounts.remove(id);
     accounts.save(&dir)?;
     if let Some(path) = smb_token_file_path(env) {
-        let _ = fs::remove_file(path);
+        fs::remove_file(path)?;
     }
 
-    let msg = match next.filter(|_| was_active) {
+    let mut msg = match next.filter(|_| was_active) {
         Some(next) => format!(
             "Logged out {}. Switched to {}.",
             highlight(&account.email),
@@ -75,6 +84,11 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
         ),
         None => format!("Logged out {}.", highlight(&account.email)),
     };
+    if !revoked {
+        msg.push_str(
+            " The server could not be reached, so the token stays valid there until it expires.",
+        );
+    }
     Ok(CommandResult {
         spinner,
         symbol: succeed_symbol(),
