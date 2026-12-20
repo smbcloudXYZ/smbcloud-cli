@@ -31,7 +31,7 @@ More ways, including .NET, pip, shell, PowerShell and pre-built binaries, are in
 
 ## Three ways in
 
-- **Headless.** `smb login && smb init && smb deploy` takes you from a fresh login to a first deploy. `smb --ci` turns prompts off, so a missing answer fails fast instead of hanging a pipeline. See [interfaces](docs/interfaces.md) and [CI mode](docs/ci.md).
+- **Headless.** `smb login && smb init && smb deploy` takes you from a fresh login to a first deploy. `smb --ci` turns prompts off, so a missing answer fails fast instead of hanging a pipeline. See [interfaces](docs/interfaces.md), [CI mode](docs/ci.md) and [multiple accounts](docs/accounts.md).
 - **MCP tool.** `smb --mcp` serves 50 smbCloud tools over the [Model Context Protocol](https://modelcontextprotocol.io) to Claude, Cursor, Codex or any other MCP client. It is listed in the MCP Registry as `io.github.smbcloudXYZ/smbcloud-cli`, and the hosted server is also a [Claude plugin](docs/claude-plugin.md) and an [OpenAI plugin](docs/openai-plugin.md). See [MCP](docs/mcp.md).
 - **smbCloud Agent.** `smb agent` opens a chat in your terminal that uses the same tools, and asks before it changes anything. `smb agent --acp` serves it to an editor that speaks the Agent Client Protocol, such as Zed. See [the agent](docs/agent.md).
 

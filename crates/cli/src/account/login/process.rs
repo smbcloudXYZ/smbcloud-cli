@@ -7,7 +7,6 @@ use {
         ci::{interactive_message, is_ci},
         cli::CommandResult,
         client,
-        token::is_logged_in::is_logged_in as is_logged_in_async,
         ui::{fail_message, fail_symbol, succeed_message, succeed_symbol},
     },
     anyhow::{anyhow, Result},
@@ -39,32 +38,16 @@ use {
     spinners::Spinner,
 };
 
-pub async fn process_login(env: Environment, is_logged_in: Option<bool>) -> Result<CommandResult> {
+pub async fn process_login(env: Environment, _is_logged_in: Option<bool>) -> Result<CommandResult> {
     // Login is an interactive flow (provider choice, credentials, OAuth). In CI
     // the token must be provisioned ahead of time at ~/.smb/token.
     if is_ci() {
         return Err(anyhow!(fail_message(&interactive_message("Login"))));
     }
 
-    let should_continue = match is_logged_in {
-        Some(is_logged_id) => !is_logged_id,
-        None => {
-            // Check if logged in
-            let logged_in = is_logged_in_async(env).await?;
-            !logged_in
-        }
-    };
-
-    if !should_continue {
-        return Ok(CommandResult {
-            spinner: Spinner::new(
-                spinners::Spinners::SimpleDotsScrolling,
-                succeed_message("Loading"),
-            ),
-            symbol: fail_symbol(),
-            msg: fail_message("You are already logged in. Please logout first."),
-        });
-    }
+    // Logging in while already logged in adds another account. Bring a
+    // pre-multi-account login into accounts.json first so it is kept.
+    crate::account::migrate::migrate_legacy(env).await?;
 
     let signup_methods = vec![SignupMethod::Email, SignupMethod::GitHub];
     let selection = match Select::with_theme(&ColorfulTheme::default())
