@@ -7,6 +7,8 @@ Today the server covers the user's smbCloud Mail inboxes plus web search.
 
 OpenAI approved the first version in November 2026. The listing is at
 <https://chatgpt.com/plugins/plugin_asdk_app_6b076b5ce4508191b14716204db8a61b>.
+Version 1.5.0 was submitted on 2026-12-19; until it is approved and published,
+1.2.4 is the live package. No listing version between the two was uploaded.
 
 It is the same plugin as the [Claude plugin](./claude-plugin.md), packaged a
 second time because OpenAI uses its own manifest fields and takes an upload
@@ -47,10 +49,14 @@ and OpenAI's guidelines forbid steering the model or the user to other plugins.
 Docs outside `packaging/openai/` can still describe `smb --mcp`.
 
 `mcp.json` puts the OAuth settings at `mcpServers.smbcloud.extensions["com.openai"].auth`,
-as OpenAI's build docs show. The generic Agent Plugins schema 1.0.0 does not
-allow `extensions` on a server entry, but the portal accepted it. If it ever
-rejects it, drop the `extensions` block: the server's OAuth discovery already
-tells ChatGPT how to register and sign in.
+as OpenAI's build docs show. The block needs `authorizationUrl`, `tokenUrl` and
+`registrationUrl` next to `client.mode: "dcr"`, copied from
+`https://api.smbcloud.xyz/.well-known/oauth-authorization-server`. Declaring only
+`client.mode` was refused on upload on 2026-12-19 ("Declare both authorizationUrl
+and tokenUrl for OAuth"), so `scripts/package-openai-plugin.sh` refuses to build
+without all three. If the server's OAuth endpoints move, update them here too.
+The generic Agent Plugins schema 1.0.0 does not allow `extensions` on a server
+entry, but the portal accepts it and needs it.
 
 ## Versions and packaging
 
@@ -69,14 +75,51 @@ It writes `dist/smbcloud-openai-plugin-<version>.zip` with `plugin.json`,
 package contains a client secret, reviewer credentials, server headers, or an
 instruction to add another MCP server.
 
+## What CI does, and what stays manual
+
+OpenAI has no API, token or CLI for uploading a new package version to the public
+directory. Updates happen only in the dashboard (**Upload plugin to make changes**),
+and each ZIP is reviewed. So the upload itself cannot be automated. What CI does
+around it:
+
+- **Pull requests** that touch `packaging/openai/**` build the ZIP in the
+  `check-openai-plugin` job of `ci.yml`, so a manifest the packager refuses fails in
+  review, not on release day.
+- **Every release** (`release-github.yml`) builds the ZIP and attaches it to the GitHub
+  release as `smbcloud-openai-plugin-<version>.zip`.
+- **Only when the listing changed** the release opens an issue, "Upload OpenAI plugin
+  <tag>", with the ZIP link, the changed files and the upload checklist.
+  `scripts/openai-plugin-changed.sh <previous-ref> <ref>` decides this by comparing
+  `packaging/openai/smbcloud/` with `.version` removed from `plugin.json`, because the
+  version moves on every CLI release and a version-only bump is not worth a review.
+  It prints the changed files, and nothing when only the version moved.
+
+When that issue appears, upload the ZIP, fix findings, submit, and after approval press
+**Publish plugin**.
+
+### Codex without a review
+
+`.agents/plugins/marketplace.json` makes this repository a Codex plugin marketplace
+that points at `packaging/openai/smbcloud`:
+
+```sh
+codex plugin marketplace add smbcloudXYZ/smbcloud-cli
+codex plugin marketplace upgrade smbcloud
+```
+
+This follows git, so merged changes reach Codex users with no upload and no review. It
+does not reach ChatGPT and it is not the public directory listing. Adding the
+marketplace was checked; installing the plugin from it in Codex has not been.
+
 ## How updates reach users
 
 - Changes to `plugin.json`, the icon, or the listing need a new ZIP upload, which
   becomes a new package version with its own review.
 - Changes to the hosted MCP server need no upload. OpenAI scans the server daily
   and applies eligible changes after its automated checks; a rescan can be
-  requested from the portal after a deploy. New tools stay unavailable until
-  they are approved.
+  requested from the portal after a deploy (MCPs, the server, then **Rescan**
+  under Issues; the dashboard is the only way to do it). New tools stay
+  unavailable until they are approved.
 - The MCP server URL cannot be changed through the update flow.
 
 ## Keeping the listing healthy
