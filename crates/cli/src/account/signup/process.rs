@@ -5,7 +5,6 @@ use {
         ci::{interactive_message, is_ci},
         cli::CommandResult,
         client,
-        token::smb_token_file_path::smb_token_file_path,
         ui::{fail_message, fail_symbol, succeed_message, succeed_symbol},
     },
     anyhow::{anyhow, Result},
@@ -25,18 +24,6 @@ pub async fn process_signup(env: Environment) -> Result<CommandResult> {
     // Sign-up is an interactive wizard and has no headless equivalent.
     if is_ci() {
         return Err(anyhow!(fail_message(&interactive_message("Sign-up"))));
-    }
-
-    // Check if token file exists
-    if smb_token_file_path(env).is_some() {
-        return Ok(CommandResult {
-            spinner: Spinner::new(
-                spinners::Spinners::SimpleDotsScrolling,
-                succeed_message("Loading"),
-            ),
-            symbol: fail_symbol(),
-            msg: fail_message("You are already logged in. Please logout first."),
-        });
     }
 
     let signup_methods = vec![SignupMethod::Email, SignupMethod::GitHub];
