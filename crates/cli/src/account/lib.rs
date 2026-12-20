@@ -1,10 +1,11 @@
 use {
-    crate::token::smb_token_file_path::smb_token_file_path,
+    crate::{accounts::Accounts, client, token::smb_token_file_path::smb_token_file_path},
     anyhow::{anyhow, Result},
     console::style,
     log::debug,
     regex::Regex,
     reqwest::{Client, Response, StatusCode},
+    smbcloud_auth::me::me,
     smbcloud_model::account::SmbAuthorization,
     smbcloud_network::environment::Environment,
     smbcloud_networking::{
@@ -238,24 +239,57 @@ pub async fn save_token(env: Environment, response: &Response) -> Result<()> {
     }
 }
 
+/// Save a freshly issued token as an account and make it the active one.
+///
+/// Every sign-in path (email, GitHub, sign-up) ends here. The token is looked
+/// up with `me` so the account can be filed under its user id. If that lookup
+/// fails (offline, say), the token goes to the legacy file rather than being
+/// lost; the next account command migrates it.
 pub async fn store_token(env: Environment, token: String) -> Result<()> {
-    match home::home_dir() {
-        Some(path) => {
-            debug!("{}", path.to_str().unwrap());
-            create_dir_all(path.join(env.smb_dir()))?;
-            let mut file = OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open([path.to_str().unwrap(), "/", &env.smb_dir(), "/token"].join(""))?;
-            file.write_all(token.as_bytes())?;
+    let token = token.trim().to_string();
+    let dir = Accounts::dir(env)?;
+    create_dir_all(&dir)?;
+    let mut accounts = Accounts::load(&dir)?;
+
+    match me(env, client(), &token).await {
+        Ok(user) => {
+            accounts.upsert(user.id, &user.email, &token);
+            accounts.save(&dir)?;
+            // The old file would otherwise outlive the account it belonged to.
+            if let Some(path) = smb_token_file_path(env) {
+                let _ = std::fs::remove_file(path);
+            }
             Ok(())
         }
-        None => Err(anyhow!("Failed to get home directory.")),
+        Err(e) => {
+            debug!("Could not look up the account for the new token: {e}");
+            // Let the legacy file win until it is migrated.
+            accounts.active = None;
+            accounts.save(&dir)?;
+            write_legacy_token(&dir, &token)
+        }
     }
 }
 
+fn write_legacy_token(dir: &std::path::Path, token: &str) -> Result<()> {
+    let path = dir.join("token");
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(&path)?;
+    file.write_all(token.as_bytes())?;
+    Ok(())
+}
+
+/// Whether anything is signed in: an active account or a legacy token file.
 pub fn is_logged_in(env: Environment) -> bool {
-    // Check if token file exists
+    if let Ok(dir) = Accounts::dir(env) {
+        if let Ok(accounts) = Accounts::load(&dir) {
+            if accounts.active().is_some() {
+                return true;
+            }
+        }
+    }
     smb_token_file_path(env).is_some()
 }

@@ -3,7 +3,10 @@ use {
     clap::{CommandFactory, Parser},
     console::style,
     smbcloud_cli::{
-        account::{login::process_login, logout::process_logout, me::process_me, process_account},
+        account::{
+            login::process_login, logout::process_logout, me::process_me, process_account,
+            switch::process_switch,
+        },
         agent, clear_smb_token,
         cli::{AgentArgs, Cli, CommandResult, Commands, EnvCommands},
         cloud_auth::process::process_cloud_auth,
@@ -252,7 +255,8 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         }
         Some(Commands::Account { command }) => process_account(cli.environment, command).await,
         Some(Commands::Login {}) => process_login(cli.environment, None).await,
-        Some(Commands::Logout {}) => process_logout(cli.environment).await,
+        Some(Commands::Logout { user }) => process_logout(cli.environment, user).await,
+        Some(Commands::Switch { email }) => process_switch(cli.environment, email).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,

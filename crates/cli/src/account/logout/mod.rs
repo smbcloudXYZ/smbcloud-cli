@@ -1,73 +1,94 @@
 use {
     crate::{
+        account::switch::find_account,
+        accounts::Accounts,
         cli::CommandResult,
         client,
-        token::{get_smb_token::get_smb_token, smb_token_file_path::smb_token_file_path},
-        ui::{fail_message, fail_symbol, prompt, succeed_message, succeed_symbol},
+        token::smb_token_file_path::smb_token_file_path,
+        ui::{fail_message, fail_symbol, highlight, prompt, succeed_message, succeed_symbol},
     },
-    anyhow::{anyhow, Result},
+    anyhow::Result,
     smbcloud_auth::logout::logout,
     smbcloud_network::environment::Environment,
     spinners::Spinner,
     std::fs,
 };
 
-pub async fn process_logout(env: Environment) -> Result<CommandResult> {
-    if let Some(token_path) = smb_token_file_path(env) {
-        // In --ci mode this defaults to "yes": running `smb --ci logout` is an
-        // explicit request, so proceed without prompting.
-        let confirm = prompt::confirm("Do you want to logout? y/n", true)?;
-        if !confirm {
-            return Ok(CommandResult {
+/// Log out of `user` (an email), or of the active account.
+pub async fn process_logout(env: Environment, user: Option<String>) -> Result<CommandResult> {
+    crate::account::migrate::migrate_legacy(env).await?;
+    let dir = Accounts::dir(env)?;
+    let mut accounts = Accounts::load(&dir)?;
+
+    let id = match &user {
+        Some(email) => Some(find_account(env, &mut accounts, email).await?),
+        None => accounts.active().map(|(id, _)| id),
+    };
+
+    let Some(id) = id else {
+        // Nothing stored. A legacy file that could not be migrated (offline,
+        // expired) still counts as a login to remove.
+        return match smb_token_file_path(env) {
+            Some(path) => {
+                fs::remove_file(path)?;
+                Ok(done("You are logged out!"))
+            }
+            None => Ok(CommandResult {
                 spinner: Spinner::new(
                     spinners::Spinners::SimpleDotsScrolling,
-                    succeed_message("Cancelled."),
+                    succeed_message("Loading"),
                 ),
-                symbol: succeed_symbol(),
-                msg: succeed_message("Cancelled."),
-            });
-        }
+                symbol: fail_symbol(),
+                msg: fail_message("You are not logged in. Please login first."),
+            }),
+        };
+    };
 
-        let spinner = Spinner::new(
-            spinners::Spinners::SimpleDotsScrolling,
-            succeed_message("Logging you out"),
-        );
-
-        match do_process_logout(env).await {
-            Ok(_) => {
-                fs::remove_file(token_path)?;
-                Ok(CommandResult {
-                    spinner,
-                    symbol: succeed_symbol(),
-                    msg: succeed_message("You are logged out!"),
-                })
-            }
-            Err(e) => Err(anyhow!("{e}")),
-        }
-    } else {
-        Ok(CommandResult {
-            spinner: Spinner::new(
-                spinners::Spinners::SimpleDotsScrolling,
-                succeed_message("Loading"),
-            ),
-            symbol: fail_symbol(),
-            msg: fail_message("You are not logged in. Please login first."),
-        })
+    let account = accounts.accounts[&id].clone();
+    // In --ci mode this defaults to "yes": running `smb --ci logout` is an
+    // explicit request, so proceed without prompting.
+    let confirm = prompt::confirm(&format!("Log out of {}? y/n", account.email), true)?;
+    if !confirm {
+        return Ok(done("Cancelled."));
     }
+
+    let spinner = Spinner::new(
+        spinners::Spinners::SimpleDotsScrolling,
+        succeed_message("Logging you out"),
+    );
+    // Best effort: an expired token or no network must not block removing it
+    // locally.
+    let _ = logout(env, client(), account.token.clone()).await;
+
+    let was_active = accounts.active == Some(id);
+    let next = accounts.remove(id);
+    accounts.save(&dir)?;
+    if let Some(path) = smb_token_file_path(env) {
+        let _ = fs::remove_file(path);
+    }
+
+    let msg = match next.filter(|_| was_active) {
+        Some(next) => format!(
+            "Logged out {}. Switched to {}.",
+            highlight(&account.email),
+            highlight(&accounts.accounts[&next].email)
+        ),
+        None => format!("Logged out {}.", highlight(&account.email)),
+    };
+    Ok(CommandResult {
+        spinner,
+        symbol: succeed_symbol(),
+        msg: succeed_message(&msg),
+    })
 }
 
-async fn do_process_logout(env: Environment) -> Result<()> {
-    let token = get_smb_token(env)?;
-    match logout(env, client(), token).await {
-        Ok(_) => Ok(()),
-        Err(e) => {
-            // A 401 means the session is already expired on the server.
-            // Treat this as success — the session is gone either way.
-            if e.to_string().contains("Unauthorized") {
-                Ok(())
-            } else {
-                Err(anyhow!("{e}"))
-            }
-        }
+fn done(message: &str) -> CommandResult {
+    CommandResult {
+        spinner: Spinner::new(
+            spinners::Spinners::SimpleDotsScrolling,
+            succeed_message("Loading"),
+        ),
+        symbol: succeed_symbol(),
+        msg: succeed_message(message),
     }
 }

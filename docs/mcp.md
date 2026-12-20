@@ -34,7 +34,7 @@ For building and starting the native runners, see
    smb login
    ```
 
-   This writes a token to `~/.smb/token` (`~/.smb-dev/token` in the `dev`
+   This stores the account in `~/.smb/accounts.json` (`~/.smb-dev/accounts.json` in the `dev`
    environment). Every MCP tool call reuses that token; there's nothing
    client-specific to configure for auth. A terminal session and an agent session share the same
    token and the same selected tenant and project (`smb tenant use`, `smb project use`).

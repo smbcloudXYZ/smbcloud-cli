@@ -98,10 +98,28 @@ pub enum Commands {
         display_order = 1
     )]
     Init {},
-    #[clap(about = "Login to your account.", display_order = 2)]
+    #[clap(
+        about = "Login to your account. Run it again to add another account.",
+        display_order = 2
+    )]
     Login {},
-    #[clap(about = "Logout from your account.", display_order = 3)]
-    Logout {},
+    #[clap(
+        about = "Logout from the active account, or the one named with --user.",
+        display_order = 3
+    )]
+    Logout {
+        /// Email of the account to log out of. Defaults to the active one.
+        #[arg(short, long)]
+        user: Option<String>,
+    },
+    #[clap(
+        about = "Switch the active account. With two accounts it toggles.",
+        display_order = 4
+    )]
+    Switch {
+        /// Email of the account to switch to.
+        email: Option<String>,
+    },
     #[clap(about = "Manage your account.")]
     Account {
         #[clap(subcommand)]
