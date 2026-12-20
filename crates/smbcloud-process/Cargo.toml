@@ -1,6 +1,6 @@
 [package]
 name = "smbcloud-process"
-version = "1.6.0"
+version = "1.7.0"
 edition = "2021"
 authors = ["keypair34 <216233964+keypair34@users.noreply.github.com>, Seto Elkahfi <seto@smbcloud.xyz>"]
 description = "Run external commands as plain data: a spec, a runner, and wrappers that rewrite a command before it runs."
