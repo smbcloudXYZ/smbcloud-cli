@@ -5,6 +5,9 @@ use {
     std::path::{Path, PathBuf},
 };
 
+/// The pre-multi-account `token` file, if it exists. Accounts now live in
+/// `accounts.json` (see [`crate::accounts`]); this file is only read until the
+/// next account command migrates it.
 pub fn smb_token_file_path(env: Environment) -> Option<PathBuf> {
     match home_dir() {
         Some(home_path) => {

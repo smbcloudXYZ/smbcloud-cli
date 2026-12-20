@@ -7,6 +7,9 @@ pub struct FlagTargets {
     pub emails: Vec<String>,
     #[serde(default)]
     pub domains: Vec<String>,
+    /// Ids of the teams it is on for.
+    #[serde(default)]
+    pub tenants: Vec<i64>,
     /// A stable share of all users, 0 to 100.
     #[serde(default)]
     pub percent: u8,
@@ -53,12 +56,17 @@ pub struct FlagTargetsInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub domains: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub tenants: Option<Vec<i64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
 }
 
 impl FlagTargetsInput {
     pub fn is_empty(&self) -> bool {
-        self.emails.is_none() && self.domains.is_none() && self.percent.is_none()
+        self.emails.is_none()
+            && self.domains.is_none()
+            && self.tenants.is_none()
+            && self.percent.is_none()
     }
 }
 
@@ -89,6 +97,49 @@ mod tests {
         assert!(
             !flag.overridable,
             "a flag from before overridable is not overridable"
+        );
+    }
+
+    #[test]
+    fn a_flag_reads_its_tenant_targets() {
+        let flag: Flag = serde_json::from_value(json!({
+            "key": "beta", "name": "Beta", "on": true,
+            "targets": { "emails": [], "domains": [], "tenants": [3, 7], "percent": 0 }
+        }))
+        .expect("flag");
+        assert_eq!(flag.targets.tenants, vec![3, 7]);
+
+        let before_tenants: Flag = serde_json::from_value(json!({
+            "key": "beta", "name": "Beta", "on": true,
+            "targets": { "emails": [], "domains": [], "percent": 0 }
+        }))
+        .expect("flag");
+        assert!(before_tenants.targets.tenants.is_empty());
+    }
+
+    #[test]
+    fn tenants_are_sent_only_when_given_and_can_be_cleared() {
+        let set = FlagInput {
+            targets: FlagTargetsInput {
+                tenants: Some(vec![3]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&set).expect("json"),
+            json!({ "targets": { "tenants": [3] } })
+        );
+        let clear = FlagInput {
+            targets: FlagTargetsInput {
+                tenants: Some(vec![]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&clear).expect("json"),
+            json!({ "targets": { "tenants": [] } })
         );
     }
 

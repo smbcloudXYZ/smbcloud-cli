@@ -133,12 +133,17 @@ fn render_profile(frame: &mut ratatui::Frame, user: &User, area: ratatui::layout
 
     let card_col = h_zones[1];
 
-    // Center the card vertically — 13 lines tall (11 content + 2 border).
+    // The sign-in row is only there when the API sent the field.
+    let sign_in = user.sign_in_summary();
+    let card_height = if sign_in.is_some() { 14 } else { 13 };
+
+    // Center the card vertically — 13 lines tall (11 content + 2 border), one
+    // more when the sign-in row is shown.
     let v_zones = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Fill(1),
-            Constraint::Length(13),
+            Constraint::Length(card_height),
             Constraint::Fill(1),
         ])
         .split(card_col);
@@ -152,7 +157,7 @@ fn render_profile(frame: &mut ratatui::Frame, user: &User, area: ratatui::layout
     let member_since = user.created_at.format("%Y-%m-%d").to_string();
     let last_updated = user.updated_at.format("%Y-%m-%d").to_string();
 
-    let content: Vec<Line<'static>> = vec![
+    let mut content: Vec<Line<'static>> = vec![
         Line::from(""),
         // ◉  email — the primary identity line.
         Line::from(vec![
@@ -182,6 +187,10 @@ fn render_profile(frame: &mut ratatui::Frame, user: &User, area: ratatui::layout
         field_line("Last updated", &last_updated),
         Line::from(""),
     ];
+    if let Some(sign_in) = &sign_in {
+        // Before the trailing blank line, so the row stays inside the card.
+        content.insert(content.len() - 1, field_line("Sign-in", sign_in));
+    }
 
     let block = Block::default()
         .title(Span::styled(

@@ -65,6 +65,9 @@ use {
         crud_deploy_repo_create::create_deploy_repo,
         crud_frontend_app_create::create_frontend_app,
         crud_frontend_app_deploy_config::get_deploy_config,
+        crud_frontend_app_domains::{
+            add_app_domain, list_app_domains, remove_app_domain, verify_app_domain,
+        },
         crud_frontend_app_read::{get_frontend_app, get_frontend_apps_by_project},
         crud_frontend_app_update_deploy_config::update_deploy_config,
         crud_project_create::create_project,
@@ -374,6 +377,25 @@ struct DomainsShowArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsDnsSetArgs {
+    /// The purchase id of the registered domain.
+    id: String,
+    /// Records to make exist, at most 50.
+    records: Vec<crate::domains::DnsRecordInput>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainVerifyArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+    /// Publish the proof record through Cloudflare. The token is read from the
+    /// CLOUDFLARE_API_TOKEN variable of this server's environment, never from here.
+    cloudflare: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainsContactSetArgs {
     /// Team ID. Defaults to the selected team.
     tenant_id: Option<i64>,
@@ -426,6 +448,8 @@ struct FlagsUpsertArgs {
     emails: Option<Vec<String>>,
     /// Email domains the flag is on for. Replaces the existing list.
     domains: Option<Vec<String>>,
+    /// Ids of the teams the flag is on for. Replaces the existing list.
+    tenants: Option<Vec<i64>>,
     /// A stable share of all users, 0 to 100.
     percent: Option<u8>,
 }
@@ -826,6 +850,32 @@ struct DeployRepoNewArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainListArgs {
+    /// The frontend app whose custom domains to list.
+    frontend_app_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainAddArgs {
+    /// The frontend app to serve on the domain.
+    frontend_app_id: String,
+    /// A domain the app's project has verified (or a subdomain of one), e.g.
+    /// `example.com` or `app.example.com`.
+    name: String,
+    /// On an apex, also add `www.<apex>` redirecting to it.
+    #[serde(default)]
+    with_www_redirect: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainIdArgs {
+    /// The frontend app the domain belongs to.
+    frontend_app_id: String,
+    /// The domain id, from `app_domain_list`.
+    domain_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DeployConfigShowArgs {
     /// The frontend app ID whose server-side deploy config to show.
     frontend_app_id: String,
@@ -865,6 +915,14 @@ struct DeployConfigUpdateArgs {
     build_target: Option<String>,
     #[serde(default)]
     shared_lib_path: Option<String>,
+    /// `legacy_ssh` or `artifact`. A static site published with
+    /// `smb deploy --prebuilt` needs `artifact`; it needs hosted sites on the
+    /// team's Deploy plan.
+    #[serde(default)]
+    publish_target: Option<String>,
+    /// The https origin the site is served on, e.g. `https://example.com`.
+    #[serde(default)]
+    site_url: Option<String>,
 }
 
 impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
@@ -891,6 +949,8 @@ impl From<DeployConfigUpdateArgs> for DeployConfigUpdate {
             binary_name: args.binary_name,
             build_target: args.build_target,
             shared_lib_path: args.shared_lib_path,
+            publish_target: args.publish_target,
+            site_url: args.site_url,
         }
     }
 }
@@ -1370,7 +1430,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Create a smbCloud Flag, or change it if the key already exists. Only the \
-                       fields you pass are changed; `emails` and `domains` replace the existing \
+                       fields you pass are changed; `emails`, `domains` and `tenants` replace the existing \
                        list. Returns the flag as JSON."
     )]
     async fn flags_upsert(
@@ -1394,6 +1454,7 @@ impl SmbMcpServer {
             targets: smbcloud_model::flags::FlagTargetsInput {
                 emails: args.emails,
                 domains: args.domains,
+                tenants: args.tenants,
                 percent: args.percent,
             },
         };
@@ -1595,6 +1656,82 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&registration)
+    }
+
+    #[tool(
+        description = "List the DNS zone of a domain bought through smbCloud Domains: its \
+                       nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
+                       domain must be registered.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_dns_list(
+        &self,
+        Parameters(args): Parameters<DomainsShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_list(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
+        description = "Make DNS records exist on a domain bought through smbCloud Domains: \
+                       creates what is missing and updates what differs, deletes nothing. \
+                       `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
+                       Changes live traffic. Returns the zone and the records as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn domains_dns_set(
+        &self,
+        Parameters(args): Parameters<DomainsDnsSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let zone = crate::domains::dns_set(self.environment, &token, &args.id, &args.records)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&zone)
+    }
+
+    #[tool(
+        description = "Prove a project's domain is the team's. By default it checks the \
+                       proof TXT record the DNS already publishes. With `cloudflare` true it \
+                       first publishes that record in the domain's Cloudflare zone, using the \
+                       CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
+                       DNS Edit on that one zone). Never ask the user to paste a token here."
+    )]
+    async fn domain_verify(
+        &self,
+        Parameters(args): Parameters<DomainVerifyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let domain = if args.cloudflare.unwrap_or(false) {
+            let cloudflare_token = std::env::var(crate::domains::CLOUDFLARE_TOKEN_ENV)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    to_error_data(anyhow::anyhow!(
+                        "Set {} in the environment this MCP server runs in, then try again.",
+                        crate::domains::CLOUDFLARE_TOKEN_ENV
+                    ))
+                })?;
+            crate::domains::verify_through_cloudflare(
+                self.environment,
+                &token,
+                &project,
+                &args.name,
+                &cloudflare_token,
+            )
+            .await
+        } else {
+            crate::domains::verify_project_domain(self.environment, &token, &project, &args.name)
+                .await
+        }
+        .map_err(to_error_data)?;
+        json_result(&domain)
     }
 
     #[tool(description = "Show a team's registrant contact. It holds personal data.")]
@@ -2410,6 +2547,93 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List a frontend app's custom domains as JSON `{domains, server, \
+                       available}`: each domain's status (invalid_configuration, \
+                       issuing_certificate, valid, error), the DNS record it needs, and the \
+                       project's verified domains still free to add."
+    )]
+    async fn app_domain_list(
+        &self,
+        Parameters(args): Parameters<AppDomainListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = list_app_domains(self.environment, client(), token, &args.frontend_app_id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Serve a frontend app on a custom domain. The name must be a domain the \
+                       app's project has verified, or a subdomain of one. For a domain bought \
+                       through smbCloud Domains the DNS record is written for you; otherwise \
+                       create the `required_record` it returns. HTTPS follows once DNS \
+                       verifies. Changes live traffic. Returns the domain list as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_add(
+        &self,
+        Parameters(args): Parameters<AppDomainAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = add_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            &args.name,
+            args.with_www_redirect,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Recheck a custom domain's DNS now, after creating its record. Returns \
+                       the domain list as JSON."
+    )]
+    async fn app_domain_verify(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = verify_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
+        description = "Stop serving a frontend app on a custom domain. Domains redirecting to \
+                       it serve the app again. Changes live traffic. Returns the domain list \
+                       as JSON.",
+        annotations(destructive_hint = true)
+    )]
+    async fn app_domain_remove(
+        &self,
+        Parameters(args): Parameters<AppDomainIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let listed = remove_app_domain(
+            self.environment,
+            client(),
+            token,
+            &args.frontend_app_id,
+            args.domain_id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&listed)
+    }
+
+    #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
                        paths, build commands), returned as JSON."
     )]
@@ -2673,6 +2897,10 @@ mod tests {
             "deploy_repo_new",
             "deploy_config_show",
             "deploy_config_update",
+            "app_domain_list",
+            "app_domain_add",
+            "app_domain_verify",
+            "app_domain_remove",
             "deploy",
             "migrate",
             "tenant_list",
@@ -2718,6 +2946,9 @@ mod tests {
             "domains_buy",
             "domains_list",
             "domains_show",
+            "domains_dns_list",
+            "domains_dns_set",
+            "domain_verify",
             "domains_contact_get",
             "domains_contact_set",
         ] {
@@ -2906,25 +3137,27 @@ mod tests {
                 || tool.name == "admin_settings_set"
                 || tool.name == "domains_buy"
                 || tool.name == "domains_contact_set"
+                || tool.name == "domains_dns_set"
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 11);
+        assert_eq!(checked, 12);
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 25] = [
+        const READ_ONLY: [&str; 26] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "deploy_plan",
             "deployment_show",
             "deployments",
+            "domains_dns_list",
             "domains_list",
             "domains_search",
             "domains_show",

@@ -1,6 +1,7 @@
 use smbcloud_networking::smb_client::SmbClient;
 
 pub mod account;
+pub mod accounts;
 pub mod admin_settings;
 pub mod agent;
 pub mod ci;

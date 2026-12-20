@@ -1,5 +1,6 @@
 //! Session-level CLI state: the tenant and project selected via `smb tenant
-//! use` / `smb project use`, persisted to `~/.smb[-dev]/config.toml`.
+//! use` / `smb project use`, persisted to `~/.smb[-dev]/accounts.json`, one
+//! selection per account (`config.toml` only before the first account exists).
 //!
 //! This is distinct from the project-local `.smb/config.toml` written by
 //! `smb project new` / `smb init` (deploy target config for the current
@@ -7,6 +8,7 @@
 //! lives in the home directory and tracks which tenant/project the CLI
 //! session is currently operating against, independent of cwd.
 
+use crate::accounts::Accounts;
 use anyhow::{anyhow, Result};
 use smbcloud_model::{
     frontend_app::FrontendApp, project::Config, project::Project, tenant::Tenant,
@@ -20,7 +22,9 @@ fn config_path(env: Environment) -> Result<PathBuf> {
     Ok(home_directory.join(env.smb_dir()).join("config.toml"))
 }
 
-pub fn read(env: Environment) -> Result<Config> {
+/// The global `config.toml` selection from before multi-account support.
+/// Used when no account is active, and read once to seed a migrated account.
+pub fn read_legacy(env: Environment) -> Result<Config> {
     let path = config_path(env)?;
     if !path.exists() {
         return Ok(Config::default());
@@ -32,7 +36,7 @@ pub fn read(env: Environment) -> Result<Config> {
         .map_err(|error| anyhow!("Failed to parse `{}`: {}", path.display(), error))
 }
 
-pub fn write(env: Environment, config: &Config) -> Result<()> {
+fn write_legacy(env: Environment, config: &Config) -> Result<()> {
     let path = config_path(env)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -42,6 +46,28 @@ pub fn write(env: Environment, config: &Config) -> Result<()> {
     std::fs::write(&path, content)
         .map_err(|error| anyhow!("Failed to write `{}`: {}", path.display(), error))?;
     Ok(())
+}
+
+/// The selection of the active account, so each account keeps its own tenant
+/// and project. With no active account it falls back to `config.toml`.
+pub fn read(env: Environment) -> Result<Config> {
+    let accounts = Accounts::load(&Accounts::dir(env)?)?;
+    match accounts.active() {
+        Some((_, account)) => Ok(account.session.clone()),
+        None => read_legacy(env),
+    }
+}
+
+pub fn write(env: Environment, config: &Config) -> Result<()> {
+    let dir = Accounts::dir(env)?;
+    let mut accounts = Accounts::load(&dir)?;
+    match accounts.active_mut() {
+        Some(account) => {
+            account.session = config.clone();
+            accounts.save(&dir)
+        }
+        None => write_legacy(env, config),
+    }
 }
 
 pub fn current_project_id(env: Environment) -> Result<Option<String>> {
@@ -116,6 +142,8 @@ mod tests {
             projects_count: 1,
             default_project: None,
             current: false,
+            internal: false,
+            incubated_services: Vec::new(),
             created_at: Utc::now(),
         };
         let config = Config {
