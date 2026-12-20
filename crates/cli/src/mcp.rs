@@ -385,6 +385,17 @@ struct DomainsDnsSetArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainVerifyArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+    /// Publish the proof record through Cloudflare. The token is read from the
+    /// CLOUDFLARE_API_TOKEN variable of this server's environment, never from here.
+    cloudflare: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainsContactSetArgs {
     /// Team ID. Defaults to the selected team.
     tenant_id: Option<i64>,
@@ -437,6 +448,8 @@ struct FlagsUpsertArgs {
     emails: Option<Vec<String>>,
     /// Email domains the flag is on for. Replaces the existing list.
     domains: Option<Vec<String>>,
+    /// Ids of the teams the flag is on for. Replaces the existing list.
+    tenants: Option<Vec<i64>>,
     /// A stable share of all users, 0 to 100.
     percent: Option<u8>,
 }
@@ -1417,7 +1430,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Create a smbCloud Flag, or change it if the key already exists. Only the \
-                       fields you pass are changed; `emails` and `domains` replace the existing \
+                       fields you pass are changed; `emails`, `domains` and `tenants` replace the existing \
                        list. Returns the flag as JSON."
     )]
     async fn flags_upsert(
@@ -1441,6 +1454,7 @@ impl SmbMcpServer {
             targets: smbcloud_model::flags::FlagTargetsInput {
                 emails: args.emails,
                 domains: args.domains,
+                tenants: args.tenants,
                 percent: args.percent,
             },
         };
@@ -1677,6 +1691,47 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&zone)
+    }
+
+    #[tool(
+        description = "Prove a project's domain is the team's. By default it checks the \
+                       proof TXT record the DNS already publishes. With `cloudflare` true it \
+                       first publishes that record in the domain's Cloudflare zone, using the \
+                       CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
+                       DNS Edit on that one zone). Never ask the user to paste a token here."
+    )]
+    async fn domain_verify(
+        &self,
+        Parameters(args): Parameters<DomainVerifyArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let domain = if args.cloudflare.unwrap_or(false) {
+            let cloudflare_token = std::env::var(crate::domains::CLOUDFLARE_TOKEN_ENV)
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    to_error_data(anyhow::anyhow!(
+                        "Set {} in the environment this MCP server runs in, then try again.",
+                        crate::domains::CLOUDFLARE_TOKEN_ENV
+                    ))
+                })?;
+            crate::domains::verify_through_cloudflare(
+                self.environment,
+                &token,
+                &project,
+                &args.name,
+                &cloudflare_token,
+            )
+            .await
+        } else {
+            crate::domains::verify_project_domain(self.environment, &token, &project, &args.name)
+                .await
+        }
+        .map_err(to_error_data)?;
+        json_result(&domain)
     }
 
     #[tool(description = "Show a team's registrant contact. It holds personal data.")]
@@ -2893,6 +2948,7 @@ mod tests {
             "domains_show",
             "domains_dns_list",
             "domains_dns_set",
+            "domain_verify",
             "domains_contact_get",
             "domains_contact_set",
         ] {

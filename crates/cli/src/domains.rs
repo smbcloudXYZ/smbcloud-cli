@@ -14,7 +14,9 @@ use console::style;
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::json;
-use smbcloud_model::domains::{DomainQuote, DomainRegistration, DomainSearch, RegistrantContact};
+use smbcloud_model::domains::{
+    DomainQuote, DomainRegistration, DomainSearch, ProjectDomain, RegistrantContact,
+};
 use smbcloud_network::environment::Environment;
 use smbcloud_networking::smb_base_url_builder;
 
@@ -55,6 +57,20 @@ pub enum Commands {
     },
     #[clap(about = "Show one purchase.")]
     Show { id: String },
+    #[clap(about = "Prove a project's domain is yours, so it can be used.")]
+    Verify {
+        #[clap(help = "The domain name, as added to the project.")]
+        name: String,
+        #[clap(short, long, help = "Project id. Defaults to the selected project.")]
+        project: Option<String>,
+        #[clap(
+            long,
+            help = "Publish the proof record through Cloudflare. Reads a token from \
+                    CLOUDFLARE_API_TOKEN, or asks for one. The token needs Zone Read and \
+                    DNS Edit on that one zone; delete it afterwards."
+        )]
+        cloudflare: bool,
+    },
     #[clap(about = "The registrant contact names are registered under.")]
     Contact {
         #[clap(subcommand)]
@@ -309,6 +325,94 @@ pub(crate) async fn set_contact(
         .ok_or_else(|| anyhow!("smbCloud did not return the saved contact."))
 }
 
+/// Where a Cloudflare token comes from. Never an argument: a value on the
+/// command line lands in shell history and in the process list.
+pub(crate) const CLOUDFLARE_TOKEN_ENV: &str = "CLOUDFLARE_API_TOKEN";
+
+fn project_domains_url(env: Environment, project: &str, rest: &[&str]) -> Result<String> {
+    let mut builder = smb_base_url_builder(env, client());
+    builder.add_route("v1/projects");
+    builder.add_route(project);
+    builder.add_route("domains");
+    for part in rest {
+        builder.add_route(part);
+    }
+    if let Some(tenant_id) = session_config::current_tenant_id(env)? {
+        builder.add_param("tenant_id", &tenant_id);
+    }
+    Ok(builder.build())
+}
+
+pub(crate) async fn project_domain(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+) -> Result<ProjectDomain> {
+    let url = project_domains_url(env, project, &[])?;
+    let domains: Vec<ProjectDomain> = send(authorized(Client::new().get(url), token)).await?;
+    let wanted = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    domains
+        .into_iter()
+        .find(|domain| domain.name == wanted)
+        .ok_or_else(|| anyhow!("{wanted} is not one of this project's domains."))
+}
+
+/// Check the proof record the project's DNS already publishes.
+pub(crate) async fn verify_project_domain(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+) -> Result<ProjectDomain> {
+    let domain = project_domain(env, token, project, name).await?;
+    let url = project_domains_url(env, project, &[&domain.id.to_string(), "verify"])?;
+    send(authorized(Client::new().post(url), token)).await
+}
+
+/// Publish the proof record into the domain's Cloudflare zone with the
+/// caller's own token, then verify. smbCloud uses the token once and keeps
+/// nothing.
+pub(crate) async fn verify_through_cloudflare(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+    cloudflare_token: &str,
+) -> Result<ProjectDomain> {
+    let domain = project_domain(env, token, project, name).await?;
+    let url = project_domains_url(
+        env,
+        project,
+        &[&domain.id.to_string(), "cloudflare", "token"],
+    )?;
+    let body = json!({ "api_token": cloudflare_token });
+    send(authorized(Client::new().post(url), token).json(&body)).await
+}
+
+fn cloudflare_token_from(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// The environment variable first, then a hidden prompt on a terminal.
+fn read_cloudflare_token() -> Result<String> {
+    if let Some(token) = cloudflare_token_from(std::env::var(CLOUDFLARE_TOKEN_ENV).ok()) {
+        return Ok(token);
+    }
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        return Err(anyhow!(
+            "Set {CLOUDFLARE_TOKEN_ENV} to a Cloudflare API token with Zone Read and DNS Edit \
+             on this zone."
+        ));
+    }
+    let token = dialoguer::Password::new()
+        .with_prompt("Cloudflare API token (Zone Read + DNS Edit, one zone)")
+        .interact()?;
+    cloudflare_token_from(Some(token)).ok_or_else(|| anyhow!("No token entered."))
+}
+
 pub(crate) fn money(cents: i64, currency: &str) -> String {
     format!(
         "{}.{:02} {}",
@@ -404,6 +508,21 @@ pub async fn process_domains(env: Environment, commands: Commands) -> Result<Com
             print_registration(&show(env, &token, &id).await?);
             Ok(done("Done."))
         }
+        Commands::Verify {
+            name,
+            project,
+            cloudflare,
+        } => {
+            let project = crate::flags::project_id(env, project)?;
+            let domain = if cloudflare {
+                let cloudflare_token = read_cloudflare_token()?;
+                verify_through_cloudflare(env, &token, &project, &name, &cloudflare_token).await?
+            } else {
+                verify_project_domain(env, &token, &project, &name).await?
+            };
+            println!("{} is verified.", style(&domain.name).bold());
+            Ok(done("Done."))
+        }
         Commands::Contact { command } => match command {
             ContactCommands::Get { tenant } => {
                 match get_contact(env, &token, tenant_id(env, tenant)?).await? {
@@ -454,6 +573,16 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&record).unwrap(),
             json!({"type": "A", "name": "@", "content": "203.0.113.7"})
+        );
+    }
+
+    #[test]
+    fn a_blank_cloudflare_token_is_no_token() {
+        assert_eq!(cloudflare_token_from(None), None);
+        assert_eq!(cloudflare_token_from(Some("  \n".into())), None);
+        assert_eq!(
+            cloudflare_token_from(Some(" abc\n".into())),
+            Some("abc".into())
         );
     }
 
