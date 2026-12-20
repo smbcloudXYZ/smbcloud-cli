@@ -1,0 +1,20 @@
+{
+  "name": "smbcloud",
+  "interface": {
+    "displayName": "smbCloud"
+  },
+  "plugins": [
+    {
+      "name": "smbcloud",
+      "source": {
+        "source": "local",
+        "path": "./packaging/openai/smbcloud"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

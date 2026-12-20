@@ -1,5 +1,9 @@
 use console::style;
-use smbcloud_model::{payment_method::PaymentMethod, tenant::Tenant};
+use smbcloud_model::{
+    deploy_plan::{DeployPlan, DeployTier},
+    payment_method::PaymentMethod,
+    tenant::Tenant,
+};
 
 fn print_heading(title: &str) {
     println!("\n{}", style(title).bold().underlined());
@@ -40,6 +44,9 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
     print_field("Kind", tenant.kind.to_string());
     print_field("Your role", tenant.role.to_string());
     print_field("Projects", tenant.projects_count.to_string());
+    if !tenant.incubated_services.is_empty() {
+        print_field("Incubated services", tenant.incubated_services.join(", "));
+    }
     if let Some(default_project) = &tenant.default_project {
         print_field(
             "Default project",
@@ -47,6 +54,38 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
         );
     }
     print_field("Created at", tenant.created_at.to_rfc3339());
+}
+
+pub(crate) fn print_deploy_plan(plan: &DeployPlan) {
+    print_heading("Deploy plan");
+    print_field("Plan", plan.tier.to_string());
+    let limit = plan
+        .app_limit
+        .map_or("unlimited".to_string(), |limit| limit.to_string());
+    print_field("Apps", format!("{} of {limit}", plan.apps_used));
+    print_field("Managed sites", yes_no(plan.hosted_sites));
+    print_field("Custom domains", yes_no(plan.custom_domains));
+    if plan.tier == DeployTier::Hobby {
+        print_field(
+            "Payment method",
+            if plan.payment_method_on_file {
+                "saved"
+            } else {
+                "none saved (a saved method turns on managed sites)"
+            },
+        );
+    }
+    if let Some(status) = &plan.subscription_status {
+        print_field("Subscription", status);
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value {
+        "included"
+    } else {
+        "not included"
+    }
 }
 
 pub(crate) fn print_payment_methods(methods: &[PaymentMethod]) {
