@@ -20,6 +20,10 @@ use {
         account::lib::is_logged_in,
         cli::McpScope,
         client,
+        cloud_auth::sending::{
+            change_sending, login_from_environment, publish_to_namecheap, sending_status,
+            SendingAction,
+        },
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
             send::{resolve_api_key, send_email, OutboundEmail},
@@ -105,6 +109,18 @@ impl SmbMcpServer {
 
     /// Resolve the stored auth token, mapping "not logged in" and read failures
     /// to MCP errors. Every tool that hits the API goes through this.
+    async fn change_auth_sending(
+        &self,
+        id: &str,
+        action: SendingAction,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let status = change_sending(self.environment, &token, id, action)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
     fn access_token(&self) -> Result<String, ErrorData> {
         if !is_logged_in(self.environment) {
             return Err(ErrorData::invalid_request(
@@ -747,6 +763,12 @@ struct AuthAppUpdateArgs {
     name: Option<String>,
     #[serde(default)]
     support_email: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthSendingArgs {
+    /// The Auth app ID. Its support email's domain is the sending domain.
+    id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2517,6 +2539,79 @@ impl SmbMcpServer {
         text_result("Auth app deleted.")
     }
 
+    #[tool(
+        description = "Show an Auth app's sending domain (its support email's): the DNS records \
+                       it needs, whether they are verified, and whether the app may send from it.",
+        annotations(read_only_hint = true)
+    )]
+    async fn auth_sending_show(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let status = sending_status(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
+    #[tool(
+        description = "Register an Auth app's sending domain and return the DNS records to \
+                       publish. The team must have verified the domain or its parent. Safe to \
+                       call again."
+    )]
+    async fn auth_sending_setup(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Setup)
+            .await
+    }
+
+    #[tool(
+        description = "Write an Auth app's sending records into the team's Namecheap zone; MX, \
+                       SPF and other records are kept. Uses NAMECHEAP_API_USER and \
+                       NAMECHEAP_API_KEY from this server's environment, else the login the \
+                       team saved. Never ask the user to paste a key here.",
+        annotations(destructive_hint = true)
+    )]
+    async fn auth_sending_publish(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let login = login_from_environment().map_err(to_error_data)?;
+        let status = publish_to_namecheap(self.environment, &token, &args.id, login.as_ref())
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
+    #[tool(
+        description = "Let an Auth app send mail from its sending domain, once the records are \
+                       verified."
+    )]
+    async fn auth_sending_enable(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Enable)
+            .await
+    }
+
+    #[tool(
+        description = "Stop an Auth app sending from its sending domain. Its confirmation and \
+                       password-reset mail stops arriving.",
+        annotations(destructive_hint = true)
+    )]
+    async fn auth_sending_disable(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Disable)
+            .await
+    }
+
     // ── Deployments, frontend apps, deploy repos ─────────────────────────
 
     #[tool(
@@ -2999,6 +3094,11 @@ mod tests {
             "auth_app_new",
             "auth_app_update",
             "auth_app_delete",
+            "auth_sending_show",
+            "auth_sending_setup",
+            "auth_sending_publish",
+            "auth_sending_enable",
+            "auth_sending_disable",
             "run_runners_list",
             "run_runner_tags_set",
             "gresiq_app_list",
@@ -3222,10 +3322,11 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 27] = [
+        const READ_ONLY: [&str; 28] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
+            "auth_sending_show",
             "deploy_plan",
             "deployment_show",
             "deployments",

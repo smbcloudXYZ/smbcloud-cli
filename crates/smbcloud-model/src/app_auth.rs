@@ -49,6 +49,29 @@ impl AuthAppUpdate {
     }
 }
 
+/// Where an Auth app's sending domain stands: the domain of its support email.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SendingDomainStatus {
+    pub domain: String,
+    /// The mail provider has seen the DNS records.
+    pub ses_verified: bool,
+    /// The records below have been asked for.
+    pub identity_requested: bool,
+    /// The Auth app may send from this domain.
+    pub domain_allowed: bool,
+    #[serde(default)]
+    pub dns_records: Vec<SendingDnsRecord>,
+}
+
+/// One DNS record the sending domain has to publish.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SendingDnsRecord {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    pub value: String,
+}
+
 /// A public OAuth client registered against an AuthApp for the hosted
 /// Authorization Code + PKCE flow.
 ///
