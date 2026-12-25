@@ -86,10 +86,10 @@ Or add it directly to your project's `.mcp.json`:
 
 ### Claude plugin
 
-Claude's plugin directory lists a plugin that connects to the hosted server at
-`https://api.smbcloud.xyz/v1/mcp` and signs you in with your smbCloud account. It
-covers Mail and web search only. For projects, deployments, tenants and Auth
-apps, use `smb --mcp` as above. See [Claude plugin](./claude-plugin.md).
+Claude's plugin directory lists a plugin with two servers. The hosted one at
+`https://api.smbcloud.xyz/v1/mcp` signs you in with your smbCloud account. In
+Claude Code the plugin also runs `smb --mcp` through `npx`, after a one-time
+`smb login`. See [Claude plugin](./claude-plugin.md).
 
 ### ChatGPT and Codex plugin
 

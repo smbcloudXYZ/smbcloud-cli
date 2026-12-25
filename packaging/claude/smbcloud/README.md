@@ -12,7 +12,7 @@ This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. Th
 
 ## Tools
 
-The plugin adds one MCP server, `smbcloud`, with these tools:
+The plugin adds two MCP servers. `smbcloud` is hosted by smbCloud and has these tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -29,13 +29,23 @@ The plugin adds one MCP server, `smbcloud`, with these tools:
 
 Claude can only reach inboxes and domains that belong to the account you sign in with. Domains bought elsewhere are refused.
 
+## The smbCloud CLI server (Claude Code)
+
+`smbcloud-cli` runs on your computer. Claude Code starts it with `npx`, which downloads the `@smbcloud/cli` package from npm at a fixed version. It needs Node.js and a one-time `smb login` in a terminal.
+
+It manages projects, teams, deployments, Auth apps, Mail apps and domains. To deploy, it reads the project folder you point it at and builds it on your machine. It uses the login that `smb login` stored in your home folder.
+
+Some of its tools delete resources, change DNS or buy domains with your team's payment method. Claude asks before running them.
+
 ## Signing in
 
 The first time you use the plugin, Claude opens a smbCloud page in your browser. Sign in, check the app and permissions it shows, and choose Allow. Claude then holds an access token for the `mcp` scope. You can sign out of the connection from Claude at any time.
 
 ## What data is sent where
 
-The plugin talks only to `https://api.smbcloud.xyz/v1/mcp`, the smbCloud API. Claude sends it the arguments for each tool (an inbox, a search query, the text of a message you ask it to send) and gets back the results (message contents and metadata). The plugin stores nothing on your machine and has no scripts, executables, or hooks.
+The hosted server is `https://api.smbcloud.xyz/v1/mcp`, the smbCloud API. Claude sends it the arguments for each tool (an inbox, a search query, the text of a message you ask it to send) and gets back the results (message contents and metadata). The plugin folder itself has no scripts, executables, or hooks.
+
+The `smbcloud-cli` server is the exception to "hosted only": it is a program that runs on your computer, downloaded from npm. It sends your commands and, when you deploy, your project's build to smbCloud. It reads the login and settings that the CLI keeps in your home folder and in the project's `.smb` folder.
 
 `web_search` runs on a third-party search provider: smbCloud passes it the search query and the number of results requested, and nothing else. The [privacy policy](https://smbcloud.xyz/privacy-policy) names the provider and says what smbCloud keeps.
 
