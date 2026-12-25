@@ -328,6 +328,8 @@ admin of the team and a default payment method.
 | `domains_buy` | `quote_id`, `accept_price_cents`, `accept_terms` | The purchase. **Charges money.** |
 | `domains_list` | `tenant_id` (optional) | The team's purchases. |
 | `domains_show` | `id` | One purchase. |
+| `domains_site_verifications_list` | `name`, `project_id` (optional) | The verification records (Google Search Console, Bing, Apple, Meta) the domain publishes, each `present` or `propagating`. |
+| `domains_site_verifications_add` | `name`, `service`, `value`, `record_name` (only for `txt`), `project_id` (optional) | The published record. Only adds: an existing SPF or verification record stays. Refused for names not bought through smbCloud. |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
 
