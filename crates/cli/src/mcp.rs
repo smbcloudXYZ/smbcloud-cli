@@ -1229,7 +1229,7 @@ impl SmbMcpServer {
     #[tool(
         description = "Get the authenticated smbCloud user's account info. \
                           Requires a prior `smb login`; returns the user as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Account", read_only_hint = true)
     )]
     async fn me(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -1243,7 +1243,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List the authenticated user's smbCloud projects as a JSON array.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Projects", read_only_hint = true)
     )]
     async fn project_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -1255,7 +1255,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single smbCloud project by ID, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Project", read_only_hint = true)
     )]
     async fn project_show(
         &self,
@@ -1272,7 +1272,12 @@ impl SmbMcpServer {
         description = "Select a project for this session, persisted to the same config \
                        CLI sessions read. Mail/Auth tools that take an optional project_id \
                        default to this project when omitted. Optionally selects one of its \
-                       frontend apps too. Returns the selected project as JSON."
+                       frontend apps too. Returns the selected project as JSON.",
+        annotations(
+            title = "Select Project",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn project_use(
         &self,
@@ -1308,7 +1313,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List deployments for a project by project ID, returned as a JSON array. \
                        Hosts that support MCP Apps render an interactive dashboard.",
-        meta = deployments_tool_meta(), annotations(read_only_hint = true))]
+        meta = deployments_tool_meta(), annotations(title = "List Deployments", read_only_hint = true))]
     async fn deployments(
         &self,
         Parameters(args): Parameters<DeploymentsArgs>,
@@ -1324,7 +1329,12 @@ impl SmbMcpServer {
         description = "Create a new smbCloud project with a name and optional description. \
                        Created under the currently selected tenant (`tenant_use`), or the \
                        user's personal tenant if none is selected. Returns the created \
-                       project as JSON."
+                       project as JSON.",
+        annotations(
+            title = "Create Project",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn project_create(
         &self,
@@ -1345,7 +1355,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Update a project's description and, optionally, its runner. The \
                        current runner is kept when `runner` is omitted. Returns the updated \
-                       project as JSON."
+                       project as JSON.",
+        annotations(
+            title = "Update Project",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn project_update(
         &self,
@@ -1380,7 +1395,11 @@ impl SmbMcpServer {
         description = "Move a project, with its repos, apps and services, to another tenant \
                        (team). Members of the current tenant lose access. The user must be \
                        an owner or admin of both tenants. Returns the moved project as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Transfer Project",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn project_transfer(
         &self,
@@ -1396,7 +1415,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Delete a project by ID. This is destructive and irreversible — the \
                        project and its deploy configuration are removed.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Delete Project",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn project_delete(
         &self,
@@ -1414,7 +1437,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List the GresIQ apps in the selected tenant as JSON, optionally for one \
                        project. Shows key metadata (last four characters) only, never a secret.",
-        annotations(read_only_hint = true)
+        annotations(title = "List GresIQ Apps", read_only_hint = true)
     )]
     async fn gresiq_app_list(
         &self,
@@ -1431,7 +1454,12 @@ impl SmbMcpServer {
         description = "Create a project's GresIQ app (one per project; the first smbCloud Flag \
                        also creates it). Returns the app as JSON without credentials. The API \
                        secret is shown only once and is deliberately not returned here; for a \
-                       backend key run `smb gresiq rotate-server-key <id> --output <file>`."
+                       backend key run `smb gresiq rotate-server-key <id> --output <file>`.",
+        annotations(
+            title = "Create GresIQ App",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn gresiq_app_create(
         &self,
@@ -1452,7 +1480,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List a project's smbCloud Flags (boolean feature flags with email, \
                        domain and percent targeting) as JSON. The project needs a GresIQ app.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Flags", read_only_hint = true)
     )]
     async fn flags_list(
         &self,
@@ -1469,7 +1497,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show one smbCloud Flag by key, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Flag", read_only_hint = true)
     )]
     async fn flags_get(
         &self,
@@ -1487,7 +1515,8 @@ impl SmbMcpServer {
     #[tool(
         description = "Create a smbCloud Flag, or change it if the key already exists. Only the \
                        fields you pass are changed; `emails`, `domains` and `tenants` replace the existing \
-                       list. Returns the flag as JSON."
+                       list. Returns the flag as JSON.",
+        annotations(title = "Save Flag", read_only_hint = false, destructive_hint = true)
     )]
     async fn flags_upsert(
         &self,
@@ -1526,7 +1555,7 @@ impl SmbMcpServer {
     #[tool(
         description = "Delete a smbCloud Flag by key. Apps that read it stop seeing it, so \
                        they treat it as off.",
-        annotations(destructive_hint = true)
+        annotations(title = "Delete Flag", read_only_hint = false, destructive_hint = true)
     )]
     async fn flags_delete(
         &self,
@@ -1545,7 +1574,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List platform settings as JSON, optionally for one namespace. Admin only.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Platform Settings", read_only_hint = true)
     )]
     async fn admin_settings_list(
         &self,
@@ -1564,7 +1593,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show one platform setting by key, returned as JSON. Admin only.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Platform Setting", read_only_hint = true)
     )]
     async fn admin_settings_get(
         &self,
@@ -1579,7 +1608,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show the latest platform setting changes, newest first. Admin only.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Platform Setting Changes", read_only_hint = true)
     )]
     async fn admin_settings_changes(
         &self,
@@ -1599,7 +1628,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Change a platform setting for the whole platform. Read it first. A \
                        setting marked `danger` also needs `confirm: true`. Admin only.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Change Platform Setting",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn admin_settings_set(
         &self,
@@ -1622,7 +1655,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Check domain names and prices for a team, as JSON. Prices are cents.",
-        annotations(read_only_hint = true)
+        annotations(title = "Search Domains", read_only_hint = true)
     )]
     async fn domains_search(
         &self,
@@ -1637,7 +1670,14 @@ impl SmbMcpServer {
         json_result(&found)
     }
 
-    #[tool(description = "Hold a price for a domain name for a few minutes. Charges nothing.")]
+    #[tool(
+        description = "Hold a price for a domain name for a few minutes. Charges nothing.",
+        annotations(
+            title = "Quote Domain",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
     async fn domains_quote(
         &self,
         Parameters(args): Parameters<DomainsQuoteArgs>,
@@ -1662,7 +1702,7 @@ impl SmbMcpServer {
         description = "Buy a quoted domain name. This charges the team's default payment \
                        method. Show the user the name, price, term and terms \
                        (https://smbcloudmail.com/terms#domains) and get their go first.",
-        annotations(destructive_hint = true)
+        annotations(title = "Buy Domain", read_only_hint = false, destructive_hint = true)
     )]
     async fn domains_buy(
         &self,
@@ -1684,7 +1724,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List a team's domain purchases as JSON. `state` 4 is registered, \
                        5 failed and 7 refunded.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Domains", read_only_hint = true)
     )]
     async fn domains_list(
         &self,
@@ -1701,7 +1741,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show one domain purchase as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Domain", read_only_hint = true)
     )]
     async fn domains_show(
         &self,
@@ -1718,7 +1758,7 @@ impl SmbMcpServer {
         description = "List the DNS zone of a domain bought through smbCloud Domains: its \
                        nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
                        domain must be registered.",
-        annotations(read_only_hint = true)
+        annotations(title = "List DNS Records", read_only_hint = true)
     )]
     async fn domains_dns_list(
         &self,
@@ -1736,7 +1776,11 @@ impl SmbMcpServer {
                        creates what is missing and updates what differs, deletes nothing. \
                        `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
                        Changes live traffic. Returns the zone and the records as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Set DNS Records",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn domains_dns_set(
         &self,
@@ -1751,7 +1795,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Add a domain the team owns elsewhere to a project. Returns the domain \
-                       with the proof TXT record to publish before `domain_verify`."
+                       with the proof TXT record to publish before `domain_verify`.",
+        annotations(title = "Add Domain", read_only_hint = false, destructive_hint = false)
     )]
     async fn domain_add(
         &self,
@@ -1774,7 +1819,12 @@ impl SmbMcpServer {
                        CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
                        DNS Edit on that one zone). With `namecheap` true it publishes it in the \
                        team's Namecheap zone instead. Never ask the user to paste a token or key \
-                       here."
+                       here.",
+        annotations(
+            title = "Verify Domain",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn domain_verify(
         &self,
@@ -1829,7 +1879,7 @@ impl SmbMcpServer {
         description = "List the site-verification records (Google Search Console, Bing, Apple, \
                        Meta) a domain bought through smbCloud already publishes, with whether each \
                        one is answering yet.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Site Verification Records", read_only_hint = true)
     )]
     async fn domains_site_verifications_list(
         &self,
@@ -1850,7 +1900,12 @@ impl SmbMcpServer {
                        adds the record and never replaces or removes another, so an existing SPF \
                        or verification record stays. Names bought elsewhere are refused. Show the \
                        user the value and ask before publishing.",
-        annotations(destructive_hint = false, open_world_hint = true)
+        annotations(
+            title = "Add Site Verification Record",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
     )]
     async fn domains_site_verifications_add(
         &self,
@@ -1873,7 +1928,14 @@ impl SmbMcpServer {
         json_result(&added)
     }
 
-    #[tool(description = "Show a team's registrant contact. It holds personal data.")]
+    #[tool(
+        description = "Show a team's registrant contact. It holds personal data.",
+        annotations(
+            title = "Show Registrant Contact",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
     async fn domains_contact_get(
         &self,
         Parameters(args): Parameters<DomainsTenantArgs>,
@@ -1890,7 +1952,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Save a team's registrant contact, replacing the whole of it. Plain \
                        ASCII only. Use details the user gave; never make any up.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Save Registrant Contact",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn domains_contact_set(
         &self,
@@ -1923,7 +1989,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List the authenticated user's smbCloud tenants (workspaces) as a JSON array.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Tenants", read_only_hint = true)
     )]
     async fn tenant_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -1935,7 +2001,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single smbCloud tenant by ID, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Tenant", read_only_hint = true)
     )]
     async fn tenant_show(
         &self,
@@ -1952,7 +2018,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Create a new organization tenant (workspace). Personal tenants are \
                        bootstrapped on signup and can't be created here. Returns the created \
-                       tenant as JSON."
+                       tenant as JSON.",
+        annotations(
+            title = "Create Tenant",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn tenant_new(
         &self,
@@ -1970,7 +2041,14 @@ impl SmbMcpServer {
         json_result(&tenant)
     }
 
-    #[tool(description = "Rename a tenant by ID. Returns the updated tenant as JSON.")]
+    #[tool(
+        description = "Rename a tenant by ID. Returns the updated tenant as JSON.",
+        annotations(
+            title = "Update Tenant",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
     async fn tenant_update(
         &self,
         Parameters(args): Parameters<TenantUpdateArgs>,
@@ -1993,7 +2071,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List Run runners with status, tags, flags and active job count, as a \
                        JSON array. Requires an admin user.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Run Runners", read_only_hint = true)
     )]
     async fn run_runners_list(&self) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
@@ -2008,7 +2086,11 @@ impl SmbMcpServer {
                        jobs the runner claims, so any tag not in the list is removed. Read \
                        the current tags with `run_runners_list` first. Requires an admin \
                        user. Returns the updated runner as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Set Run Runner Tags",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn run_runner_tags_set(
         &self,
@@ -2026,7 +2108,7 @@ impl SmbMcpServer {
         description = "List a tenant's saved payment methods (card, Link, PayPal) as JSON, \
                        with the default marked. Owners and admins only. Adding a payment \
                        method needs the web console: card details are never handled here.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Payment Methods", read_only_hint = true)
     )]
     async fn payment_method_list(
         &self,
@@ -2049,7 +2131,7 @@ impl SmbMcpServer {
                        3 enterprise, 4 first party), the app limit (null is unlimited), apps \
                        used, whether managed sites and custom domains are included, and the \
                        subscription status.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Deploy Plan", read_only_hint = true)
     )]
     async fn deploy_plan(
         &self,
@@ -2072,7 +2154,12 @@ impl SmbMcpServer {
                        JSON `{url}`. Plans are `pro` and `team`, with a 14-day trial. Owners \
                        and admins only. Nothing is charged until the person finishes the page \
                        in a browser; a tenant that already has a plan is told to use \
-                       `billing_portal` instead."
+                       `billing_portal` instead.",
+        annotations(
+            title = "Upgrade Deploy",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn deploy_upgrade(
         &self,
@@ -2094,7 +2181,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Open a tenant's billing portal and return the page to open, as JSON \
                        `{url}`. The portal changes plans, shows invoices and cancels \
-                       subscriptions, so the person decides there. Owners and admins only."
+                       subscriptions, so the person decides there. Owners and admins only.",
+        annotations(
+            title = "Open Billing Portal",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn billing_portal(
         &self,
@@ -2116,7 +2208,11 @@ impl SmbMcpServer {
         description = "Make a saved payment method the tenant's default. New charges and \
                        the tenant's active subscriptions use it from now on. Owners and \
                        admins only.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Set Default Payment Method",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn payment_method_set_default(
         &self,
@@ -2139,7 +2235,11 @@ impl SmbMcpServer {
         description = "Remove a saved payment method from a tenant. This is destructive: \
                        the method can only be added back through the web console. Owners \
                        and admins only.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Remove Payment Method",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn payment_method_remove(
         &self,
@@ -2162,7 +2262,11 @@ impl SmbMcpServer {
         description = "Delete an organization tenant by ID. This is destructive and \
                        irreversible — it cascades to every project, Auth app, and Mail \
                        app the tenant owns. The personal tenant can't be deleted.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Delete Tenant",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn tenant_delete(
         &self,
@@ -2179,7 +2283,12 @@ impl SmbMcpServer {
         description = "Select a tenant for this session, persisted to the same config CLI \
                        sessions read. `project_create` targets this tenant instead of the \
                        personal one while it's selected. Clears the selected project if it \
-                       belongs to a different tenant. Returns the selected tenant as JSON."
+                       belongs to a different tenant. Returns the selected tenant as JSON.",
+        annotations(
+            title = "Select Tenant",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn tenant_use(
         &self,
@@ -2199,7 +2308,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List the authenticated user's smbCloud Mail apps as a JSON array.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Mail Apps", read_only_hint = true)
     )]
     async fn mail_list(
         &self,
@@ -2216,7 +2325,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single Mail app by ID, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Mail App", read_only_hint = true)
     )]
     async fn mail_show(
         &self,
@@ -2232,7 +2341,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Create a Mail app for a domain under a project. Defaults to the \
                        currently selected project (`project_use`) if project_id is omitted. \
-                       Returns the created Mail app as JSON."
+                       Returns the created Mail app as JSON.",
+        annotations(
+            title = "Create Mail App",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn mail_new(
         &self,
@@ -2258,7 +2372,12 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Update a Mail app's name, domain, and/or AWS region by ID. Returns the updated Mail app as JSON."
+        description = "Update a Mail app's name, domain, and/or AWS region by ID. Returns the updated Mail app as JSON.",
+        annotations(
+            title = "Update Mail App",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn mail_update(
         &self,
@@ -2284,7 +2403,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Delete a Mail app by ID. This is destructive and irreversible — its \
                        inbox routes and SES routing are removed.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Delete Mail App",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn mail_delete(
         &self,
@@ -2300,7 +2423,12 @@ impl SmbMcpServer {
     // ── Mail inboxes ─────────────────────────────────────────────────────
 
     #[tool(
-        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON."
+        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON.",
+        annotations(
+            title = "Create Mail Inbox",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn mail_inbox_new(
         &self,
@@ -2324,7 +2452,12 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Update a mail inbox route's local part, forward target, and/or sender email. Returns the updated inbox route as JSON."
+        description = "Update a mail inbox route's local part, forward target, and/or sender email. Returns the updated inbox route as JSON.",
+        annotations(
+            title = "Update Mail Inbox",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn mail_inbox_update(
         &self,
@@ -2356,7 +2489,11 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Delete a mail inbox route. This is destructive and irreversible.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Delete Mail Inbox",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn mail_inbox_delete(
         &self,
@@ -2370,7 +2507,12 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Send a test email through a mail inbox route to verify forwarding. Returns the delivery result as JSON."
+        description = "Send a test email through a mail inbox route to verify forwarding. Returns the delivery result as JSON.",
+        annotations(
+            title = "Test Mail Inbox",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn mail_inbox_test(
         &self,
@@ -2398,7 +2540,8 @@ impl SmbMcpServer {
         description = "Send a transactional email from a verified smbCloud Mail domain. \
                        Returns the created message with its delivery status as JSON. \
                        This tool authenticates with a Mail app API key from \
-                       SMB_MAIL_API_KEY, not the `smb login` session the other tools use."
+                       SMB_MAIL_API_KEY, not the `smb login` session the other tools use.",
+        annotations(title = "Send Email", read_only_hint = false, destructive_hint = false)
     )]
     async fn mail_send(
         &self,
@@ -2433,7 +2576,7 @@ impl SmbMcpServer {
         description = "List inbound mail messages for an inbox, most recent first, as a JSON array \
                        (at most the newest 50). Hosts that support MCP Apps render an \
                        interactive inbox.",
-        meta = inbox_tool_meta(), annotations(read_only_hint = true))]
+        meta = inbox_tool_meta(), annotations(title = "List Mail Messages", read_only_hint = true))]
     async fn mail_message_list(
         &self,
         Parameters(args): Parameters<MailMessageListArgs>,
@@ -2454,7 +2597,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single inbound mail message, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Mail Message", read_only_hint = true)
     )]
     async fn mail_message_show(
         &self,
@@ -2476,7 +2619,14 @@ impl SmbMcpServer {
 
     // ── Auth apps ────────────────────────────────────────────────────────
 
-    #[tool(description = "List the authenticated user's smbCloud Auth apps as a JSON array.")]
+    #[tool(
+        description = "List the authenticated user's smbCloud Auth apps as a JSON array.",
+        annotations(
+            title = "List Auth Apps",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
     async fn auth_app_list(
         &self,
         Parameters(args): Parameters<AuthAppListArgs>,
@@ -2498,7 +2648,8 @@ impl SmbMcpServer {
     #[tool(
         description = "Show a single Auth app by ID, returned as JSON. Hosts that support \
                        MCP Apps render a setup card.",
-        meta = auth_app_tool_meta()
+        meta = auth_app_tool_meta(),
+        annotations(title = "Show Auth App", read_only_hint = false, destructive_hint = false)
     )]
     async fn auth_app_show(
         &self,
@@ -2517,7 +2668,8 @@ impl SmbMcpServer {
                        selected project (`project_use`) if project_id is omitted. Returns \
                        the created Auth app as JSON. Hosts that support MCP Apps render a \
                        setup card.",
-        meta = auth_app_tool_meta()
+        meta = auth_app_tool_meta(),
+        annotations(title = "Create Auth App", read_only_hint = false, destructive_hint = false)
     )]
     async fn auth_app_new(
         &self,
@@ -2542,7 +2694,12 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Update an Auth app's name and/or support email by ID. Returns the updated Auth app as JSON."
+        description = "Update an Auth app's name and/or support email by ID. Returns the updated Auth app as JSON.",
+        annotations(
+            title = "Update Auth App",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn auth_app_update(
         &self,
@@ -2573,7 +2730,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Delete an Auth app by ID. This is destructive and irreversible — its \
                        OAuth clients and configuration are removed.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Delete Auth App",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn auth_app_delete(
         &self,
@@ -2589,7 +2750,7 @@ impl SmbMcpServer {
     #[tool(
         description = "Show an Auth app's sending domain (its support email's): the DNS records \
                        it needs, whether they are verified, and whether the app may send from it.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Auth Sending", read_only_hint = true)
     )]
     async fn auth_sending_show(
         &self,
@@ -2605,7 +2766,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Register an Auth app's sending domain and return the DNS records to \
                        publish. The team must have verified the domain or its parent. Safe to \
-                       call again."
+                       call again.",
+        annotations(
+            title = "Set Up Auth Sending",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn auth_sending_setup(
         &self,
@@ -2620,7 +2786,11 @@ impl SmbMcpServer {
                        SPF and other records are kept. Uses NAMECHEAP_API_USER and \
                        NAMECHEAP_API_KEY from this server's environment, else the login the \
                        team saved. Never ask the user to paste a key here.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Publish Auth Sending",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn auth_sending_publish(
         &self,
@@ -2636,7 +2806,12 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Let an Auth app send mail from its sending domain, once the records are \
-                       verified."
+                       verified.",
+        annotations(
+            title = "Enable Auth Sending",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn auth_sending_enable(
         &self,
@@ -2649,7 +2824,11 @@ impl SmbMcpServer {
     #[tool(
         description = "Stop an Auth app sending from its sending domain. Its confirmation and \
                        password-reset mail stops arriving.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Disable Auth Sending",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn auth_sending_disable(
         &self,
@@ -2663,7 +2842,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single deployment by project ID and deployment ID, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Deployment", read_only_hint = true)
     )]
     async fn deployment_show(
         &self,
@@ -2679,7 +2858,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List the frontend apps (deployable apps) of a project as a JSON array.",
-        annotations(read_only_hint = true)
+        annotations(title = "List Frontend Apps", read_only_hint = true)
     )]
     async fn frontend_app_list(
         &self,
@@ -2695,7 +2874,7 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show a single frontend app by ID, returned as JSON.",
-        annotations(read_only_hint = true)
+        annotations(title = "Show Frontend App", read_only_hint = true)
     )]
     async fn frontend_app_show(
         &self,
@@ -2712,7 +2891,12 @@ impl SmbMcpServer {
         description = "Create a frontend app (a deployable app) under a project. For monorepo \
                        apps pass `source_path` and the repo's `deploy_repo_id`; without a \
                        `deploy_repo_id` the app gets a new single-app repo of its own. Returns \
-                       the created app as JSON."
+                       the created app as JSON.",
+        annotations(
+            title = "Create Frontend App",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn frontend_app_new(
         &self,
@@ -2729,7 +2913,12 @@ impl SmbMcpServer {
     #[tool(
         description = "Create a deploy repo (the git repository or monorepo root) under a \
                        project. A single-app repo creates its app automatically; the response \
-                       embeds it. Returns the repo as JSON."
+                       embeds it. Returns the repo as JSON.",
+        annotations(
+            title = "Create Deploy Repo",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn deploy_repo_new(
         &self,
@@ -2762,7 +2951,12 @@ impl SmbMcpServer {
         description = "List a frontend app's custom domains as JSON `{domains, server, \
                        available}`: each domain's status (invalid_configuration, \
                        issuing_certificate, valid, error), the DNS record it needs, and the \
-                       project's verified domains still free to add."
+                       project's verified domains still free to add.",
+        annotations(
+            title = "List App Domains",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn app_domain_list(
         &self,
@@ -2781,7 +2975,11 @@ impl SmbMcpServer {
                        through smbCloud Domains the DNS record is written for you; otherwise \
                        create the `required_record` it returns. HTTPS follows once DNS \
                        verifies. Changes live traffic. Returns the domain list as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Add App Domain",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn app_domain_add(
         &self,
@@ -2803,7 +3001,12 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Recheck a custom domain's DNS now, after creating its record. Returns \
-                       the domain list as JSON."
+                       the domain list as JSON.",
+        annotations(
+            title = "Verify App Domain",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn app_domain_verify(
         &self,
@@ -2826,7 +3029,11 @@ impl SmbMcpServer {
         description = "Stop serving a frontend app on a custom domain. Domains redirecting to \
                        it serve the app again. Changes live traffic. Returns the domain list \
                        as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Remove App Domain",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn app_domain_remove(
         &self,
@@ -2847,7 +3054,12 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
-                       paths, build commands), returned as JSON."
+                       paths, build commands), returned as JSON.",
+        annotations(
+            title = "Show Deploy Config",
+            read_only_hint = false,
+            destructive_hint = false
+        )
     )]
     async fn deploy_config_show(
         &self,
@@ -2863,7 +3075,12 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Update fields of a frontend app's server-side deploy config. Only the \
-                       fields passed change. Returns the updated config as JSON."
+                       fields passed change. Returns the updated config as JSON.",
+        annotations(
+            title = "Update Deploy Config",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn deploy_config_update(
         &self,
@@ -2895,7 +3112,11 @@ impl SmbMcpServer {
                        replace an existing config unless `overwrite` is true, in which case \
                        the old config is lost. Created under the selected tenant (`tenant_use`) \
                        or the personal tenant. Returns the project and the first app as JSON.",
-        annotations(destructive_hint = true)
+        annotations(
+            title = "Initialize Project",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn project_init(
         &self,
@@ -2955,7 +3176,12 @@ impl SmbMcpServer {
                        never prompts. For monorepo configs pass `project` to pick a \
                        sub-project, or `all` to deploy each of them. A target's `pre_build`, \
                        `pre_launch` and `verify_urls` hooks run as part of the deploy. Returns {success, exit_code, output_tail} with the last \
-                       ~200 lines of output; the call is an error when the deploy exits non-zero."
+                       ~200 lines of output; the call is an error when the deploy exits non-zero.",
+        annotations(
+            title = "Deploy Project",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn deploy(
         &self,
@@ -2984,7 +3210,12 @@ impl SmbMcpServer {
         description = "Push the deploy fields of the local `.smb/config.toml` in `cwd` up to \
                        the smbCloud server (the equivalent of `smb migrate`). Never prompts. \
                        Returns {success, exit_code, output_tail}; the call is an error when \
-                       the command exits non-zero."
+                       the command exits non-zero.",
+        annotations(
+            title = "Push Deploy Config",
+            read_only_hint = false,
+            destructive_hint = true
+        )
     )]
     async fn migrate(
         &self,
@@ -3364,6 +3595,22 @@ mod tests {
             checked += 1;
         }
         assert_eq!(checked, 12);
+    }
+
+    #[test]
+    fn every_cloud_tool_has_a_title_and_explicit_hints() {
+        for tool in SmbMcpServer::cloud_tool_router().list_all() {
+            let annotations = tool.annotations.as_ref().expect("annotations");
+            assert!(annotations.title.is_some(), "{} has no title", tool.name);
+            let read_only = annotations.read_only_hint;
+            assert!(read_only.is_some(), "{} has no read-only hint", tool.name);
+            // A write without the hint counts as destructive, so say which it is.
+            assert!(
+                read_only == Some(true) || annotations.destructive_hint.is_some(),
+                "{} has no destructive hint",
+                tool.name
+            );
+        }
     }
 
     // The ACP agent runs read-only tools without asking, so a tool that writes or
