@@ -699,7 +699,7 @@ The default `fail-fast: true` cancels all in-progress jobs as soon as one fails.
 
 Every distribution channel README must stay aligned with the main `README.MD`. The three elements that must always match exactly:
 
-- **Logo** — `https://raw.githubusercontent.com/smbcloudXYZ/smbcloud-ascapi/development/docs/assets/smbcloud-mark.png`, width 128
+- **Logo** — `https://raw.githubusercontent.com/smbcloudXYZ/smbcloud-ascapi/d0b9b2dbe3af35292cbfa80497a89cd9c631c916/docs/assets/smbcloud-mark.png`, width 128
 - **Tagline** — "Deploy to the cloud in one command."
 - **Quick start** — `smb login` → `smb init` → `smb deploy`
 
