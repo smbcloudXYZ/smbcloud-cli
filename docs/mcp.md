@@ -330,6 +330,8 @@ admin of the team and a default payment method.
 | `domains_show` | `id` | One purchase. |
 | `domains_site_verifications_list` | `name`, `project_id` (optional) | The verification records (Google Search Console, Bing, Apple, Meta) the domain publishes, each `present` or `propagating`. |
 | `domains_site_verifications_add` | `name`, `service`, `value`, `record_name` (only for `txt`), `project_id` (optional) | The published record. Only adds: an existing SPF or verification record stays. Refused for names not bought through smbCloud. |
+| `domain_add` | `name`, `project_id` (optional) | Adds a domain you own elsewhere, with the proof record to publish. |
+| `domain_verify` | `name`, `project_id` (optional), `cloudflare` or `namecheap` (optional) | Proves ownership. With a provider it publishes the proof record first, using `CLOUDFLARE_API_TOKEN`, or `NAMECHEAP_API_USER` and `NAMECHEAP_API_KEY` (else the team's saved Namecheap login). |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
 
