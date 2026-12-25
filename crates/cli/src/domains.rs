@@ -4,6 +4,7 @@
 use crate::{
     cli::CommandResult,
     client,
+    cloud_auth::sending::{login_from_environment_or_prompt, NamecheapLogin},
     flags::{authorized, done, send},
     session_config,
     token::get_smb_token::get_smb_token,
@@ -58,6 +59,13 @@ pub enum Commands {
     },
     #[clap(about = "Show one purchase.")]
     Show { id: String },
+    #[clap(about = "Add a name you own elsewhere to a project, ready to be verified.")]
+    Add {
+        #[clap(help = "The domain name, for example example.com.")]
+        name: String,
+        #[clap(short, long, help = "Project id. Defaults to the selected project.")]
+        project: Option<String>,
+    },
     #[clap(about = "Prove a project's domain is yours, so it can be used.")]
     Verify {
         #[clap(help = "The domain name, as added to the project.")]
@@ -71,6 +79,13 @@ pub enum Commands {
                     DNS Edit on that one zone; delete it afterwards."
         )]
         cloudflare: bool,
+        #[clap(
+            long,
+            conflicts_with = "cloudflare",
+            help = "Publish the proof record through Namecheap. Reads NAMECHEAP_API_USER and \
+                    NAMECHEAP_API_KEY, or asks. Leave it empty to use the login your team saved."
+        )]
+        namecheap: bool,
     },
     #[clap(about = "The registrant contact names are registered under.")]
     Contact {
@@ -468,6 +483,49 @@ pub(crate) async fn verify_through_cloudflare(
     send(authorized(Client::new().post(url), token).json(&body)).await
 }
 
+pub(crate) async fn add_project_domain(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+) -> Result<ProjectDomain> {
+    let url = project_domains_url(env, project, &[])?;
+    let body = json!({ "domain": { "name": name.trim() } });
+    send(authorized(Client::new().post(url), token).json(&body)).await
+}
+
+/// Publish the proof record into the domain's Namecheap zone, then verify.
+pub(crate) async fn verify_through_namecheap(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+    login: Option<&NamecheapLogin>,
+) -> Result<ProjectDomain> {
+    let domain = project_domain(env, token, project, name).await?;
+    let url = project_domains_url(env, project, &[&domain.id.to_string(), "namecheap"])?;
+    let request = authorized(Client::new().post(url), token);
+    let request = match login {
+        Some(login) => request.json(login),
+        None => request,
+    };
+    verified_or_pending(send(request).await?)
+}
+
+/// The API answers 202 with a message while the record is saved but not yet
+/// answering.
+fn verified_or_pending(body: serde_json::Value) -> Result<ProjectDomain> {
+    if body.get("status").and_then(|status| status.as_str()) == Some("pending") {
+        let message = body
+            .get("message")
+            .and_then(|message| message.as_str())
+            .unwrap_or("The record is saved but not answering yet. Verify again in a few minutes.");
+        return Err(anyhow!(message.to_string()));
+    }
+    serde_json::from_value(body)
+        .map_err(|error| anyhow!("Unexpected answer from smbCloud: {error}"))
+}
+
 /// The verification records a domain publishes, and whether smbCloud holds its zone.
 pub(crate) async fn site_verifications(
     env: Environment,
@@ -649,15 +707,36 @@ pub async fn process_domains(env: Environment, commands: Commands) -> Result<Com
             print_registration(&show(env, &token, &id).await?);
             Ok(done("Done."))
         }
+        Commands::Add { name, project } => {
+            let project = crate::flags::project_id(env, project)?;
+            let domain = add_project_domain(env, &token, &project, &name).await?;
+            println!("Added {}.", style(&domain.name).bold());
+            if domain.is_verified() {
+                return Ok(done("Done."));
+            }
+            if let Some(challenge) = &domain.challenge {
+                println!("Publish this record, then run `smb domains verify`:");
+                for field in ["type", "name", "value"] {
+                    if let Some(value) = challenge.get(field).and_then(|value| value.as_str()) {
+                        println!("  {field}: {value}");
+                    }
+                }
+            }
+            Ok(done("Done."))
+        }
         Commands::Verify {
             name,
             project,
             cloudflare,
+            namecheap,
         } => {
             let project = crate::flags::project_id(env, project)?;
             let domain = if cloudflare {
                 let cloudflare_token = read_cloudflare_token()?;
                 verify_through_cloudflare(env, &token, &project, &name, &cloudflare_token).await?
+            } else if namecheap {
+                let login = login_from_environment_or_prompt()?;
+                verify_through_namecheap(env, &token, &project, &name, login.as_ref()).await?
             } else {
                 verify_project_domain(env, &token, &project, &name).await?
             };
@@ -760,6 +839,15 @@ mod tests {
             serde_json::to_value(&record).unwrap(),
             json!({"type": "A", "name": "@", "content": "203.0.113.7"})
         );
+    }
+
+    #[test]
+    fn a_pending_answer_is_reported_with_its_message() {
+        let pending = serde_json::json!({ "status": "pending", "message": "Not answering yet." });
+        assert!(matches!(
+            verified_or_pending(pending),
+            Err(error) if error.to_string() == "Not answering yet."
+        ));
     }
 
     #[test]
