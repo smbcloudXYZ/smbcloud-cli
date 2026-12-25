@@ -3,8 +3,9 @@
 smbCloud ships a plugin for Claude's plugin directory. It adds the hosted
 smbCloud MCP server to Claude (claude.ai chat, Cowork, and Claude Code) so a
 user can work with their smbCloud account in a conversation. Today that means
-reading and sending mail from their smbCloud Mail inboxes and running web
-searches. The same plugin is listed in OpenAI's directory; see
+reading and sending mail from their smbCloud Mail inboxes, running web
+searches, and adding site-verification records on domains bought through
+smbCloud. The same plugin is listed in OpenAI's directory; see
 [One plugin, two directories](./openai-plugin.md#one-plugin-two-directories).
 
 Claude approved the first version in December 2026. It is listed in
