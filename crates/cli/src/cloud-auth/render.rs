@@ -1,5 +1,5 @@
 use console::style;
-use smbcloud_model::app_auth::AuthApp;
+use smbcloud_model::app_auth::{AuthApp, SendingDomainStatus};
 
 fn print_heading(title: &str) {
     println!("\n{}", style(title).bold().underlined());
@@ -46,4 +46,26 @@ pub(crate) fn print_auth_app_detail(auth_app: &AuthApp) {
     print_optional_field("Secret", auth_app.secret.as_deref());
     print_field("Created at", auth_app.created_at.to_rfc3339());
     print_field("Updated at", auth_app.updated_at.to_rfc3339());
+}
+
+pub(crate) fn print_sending_status(status: &SendingDomainStatus) {
+    let yes_no = |value: bool| if value { "yes" } else { "no" };
+
+    print_heading("Sending domain");
+    print_field("Domain", &status.domain);
+    print_field("Records requested", yes_no(status.identity_requested));
+    print_field("Verified", yes_no(status.ses_verified));
+    print_field("Allowed to send", yes_no(status.domain_allowed));
+
+    if !status.dns_records.is_empty() {
+        print_heading("DNS records");
+        for record in &status.dns_records {
+            println!(
+                "{} {} {}",
+                record.kind,
+                style(&record.name).bold(),
+                record.value
+            );
+        }
+    }
 }

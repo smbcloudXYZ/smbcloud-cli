@@ -20,6 +20,10 @@ use {
         account::lib::is_logged_in,
         cli::McpScope,
         client,
+        cloud_auth::sending::{
+            change_sending, login_from_environment, publish_to_namecheap, sending_status,
+            SendingAction,
+        },
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
             send::{resolve_api_key, send_email, OutboundEmail},
@@ -105,6 +109,18 @@ impl SmbMcpServer {
 
     /// Resolve the stored auth token, mapping "not logged in" and read failures
     /// to MCP errors. Every tool that hits the API goes through this.
+    async fn change_auth_sending(
+        &self,
+        id: &str,
+        action: SendingAction,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let status = change_sending(self.environment, &token, id, action)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
     fn access_token(&self) -> Result<String, ErrorData> {
         if !is_logged_in(self.environment) {
             return Err(ErrorData::invalid_request(
@@ -385,6 +401,28 @@ struct DomainsDnsSetArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainSiteVerificationsListArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainSiteVerificationsAddArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Who asked for the record: google, bing, apple, meta, or txt for any other TXT record.
+    service: crate::domains::SiteVerificationService,
+    /// The value they gave, the whole string or just the token.
+    value: String,
+    /// Only for `txt`: `@` for the apex, or a label such as `_acme`.
+    record_name: Option<String>,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainVerifyArgs {
     /// The domain name, as added to the project.
     name: String,
@@ -393,6 +431,18 @@ struct DomainVerifyArgs {
     /// Publish the proof record through Cloudflare. The token is read from the
     /// CLOUDFLARE_API_TOKEN variable of this server's environment, never from here.
     cloudflare: Option<bool>,
+    /// Publish the proof record through Namecheap, with NAMECHEAP_API_USER and
+    /// NAMECHEAP_API_KEY from this server's environment, else the team's saved
+    /// login. Never pass a key here.
+    namecheap: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainAddArgs {
+    /// The domain name, for example example.com.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -725,6 +775,12 @@ struct AuthAppUpdateArgs {
     name: Option<String>,
     #[serde(default)]
     support_email: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthSendingArgs {
+    /// The Auth app ID. Its support email's domain is the sending domain.
+    id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1694,11 +1750,31 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "Add a domain the team owns elsewhere to a project. Returns the domain \
+                       with the proof TXT record to publish before `domain_verify`."
+    )]
+    async fn domain_add(
+        &self,
+        Parameters(args): Parameters<DomainAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let domain =
+            crate::domains::add_project_domain(self.environment, &token, &project, &args.name)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&domain)
+    }
+
+    #[tool(
         description = "Prove a project's domain is the team's. By default it checks the \
                        proof TXT record the DNS already publishes. With `cloudflare` true it \
                        first publishes that record in the domain's Cloudflare zone, using the \
                        CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
-                       DNS Edit on that one zone). Never ask the user to paste a token here."
+                       DNS Edit on that one zone). With `namecheap` true it publishes it in the \
+                       team's Namecheap zone instead. Never ask the user to paste a token or key \
+                       here."
     )]
     async fn domain_verify(
         &self,
@@ -1707,7 +1783,22 @@ impl SmbMcpServer {
         let token = self.access_token()?;
         let project =
             crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
-        let domain = if args.cloudflare.unwrap_or(false) {
+        let cloudflare = args.cloudflare.unwrap_or(false);
+        let namecheap = args.namecheap.unwrap_or(false);
+        if cloudflare && namecheap {
+            return Err(invalid_request("Choose cloudflare or namecheap, not both."));
+        }
+        let domain = if namecheap {
+            let login = login_from_environment().map_err(to_error_data)?;
+            crate::domains::verify_through_namecheap(
+                self.environment,
+                &token,
+                &project,
+                &args.name,
+                login.as_ref(),
+            )
+            .await
+        } else if cloudflare {
             let cloudflare_token = std::env::var(crate::domains::CLOUDFLARE_TOKEN_ENV)
                 .ok()
                 .map(|value| value.trim().to_string())
@@ -1732,6 +1823,54 @@ impl SmbMcpServer {
         }
         .map_err(to_error_data)?;
         json_result(&domain)
+    }
+
+    #[tool(
+        description = "List the site-verification records (Google Search Console, Bing, Apple, \
+                       Meta) a domain bought through smbCloud already publishes, with whether each \
+                       one is answering yet.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_site_verifications_list(
+        &self,
+        Parameters(args): Parameters<DomainSiteVerificationsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let found =
+            crate::domains::site_verifications(self.environment, &token, &project, &args.name)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&found)
+    }
+
+    #[tool(
+        description = "Publish a site-verification record on a domain bought through smbCloud. It \
+                       adds the record and never replaces or removes another, so an existing SPF \
+                       or verification record stays. Names bought elsewhere are refused. Show the \
+                       user the value and ask before publishing.",
+        annotations(destructive_hint = false, open_world_hint = true)
+    )]
+    async fn domains_site_verifications_add(
+        &self,
+        Parameters(args): Parameters<DomainSiteVerificationsAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let added = crate::domains::add_site_verification(
+            self.environment,
+            &token,
+            &project,
+            &args.name,
+            args.service,
+            &args.value,
+            args.record_name.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&added)
     }
 
     #[tool(description = "Show a team's registrant contact. It holds personal data.")]
@@ -2447,6 +2586,79 @@ impl SmbMcpServer {
         text_result("Auth app deleted.")
     }
 
+    #[tool(
+        description = "Show an Auth app's sending domain (its support email's): the DNS records \
+                       it needs, whether they are verified, and whether the app may send from it.",
+        annotations(read_only_hint = true)
+    )]
+    async fn auth_sending_show(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let status = sending_status(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
+    #[tool(
+        description = "Register an Auth app's sending domain and return the DNS records to \
+                       publish. The team must have verified the domain or its parent. Safe to \
+                       call again."
+    )]
+    async fn auth_sending_setup(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Setup)
+            .await
+    }
+
+    #[tool(
+        description = "Write an Auth app's sending records into the team's Namecheap zone; MX, \
+                       SPF and other records are kept. Uses NAMECHEAP_API_USER and \
+                       NAMECHEAP_API_KEY from this server's environment, else the login the \
+                       team saved. Never ask the user to paste a key here.",
+        annotations(destructive_hint = true)
+    )]
+    async fn auth_sending_publish(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let login = login_from_environment().map_err(to_error_data)?;
+        let status = publish_to_namecheap(self.environment, &token, &args.id, login.as_ref())
+            .await
+            .map_err(to_error_data)?;
+        json_result(&status)
+    }
+
+    #[tool(
+        description = "Let an Auth app send mail from its sending domain, once the records are \
+                       verified."
+    )]
+    async fn auth_sending_enable(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Enable)
+            .await
+    }
+
+    #[tool(
+        description = "Stop an Auth app sending from its sending domain. Its confirmation and \
+                       password-reset mail stops arriving.",
+        annotations(destructive_hint = true)
+    )]
+    async fn auth_sending_disable(
+        &self,
+        Parameters(args): Parameters<AuthSendingArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.change_auth_sending(&args.id, SendingAction::Disable)
+            .await
+    }
+
     // ── Deployments, frontend apps, deploy repos ─────────────────────────
 
     #[tool(
@@ -2929,6 +3141,11 @@ mod tests {
             "auth_app_new",
             "auth_app_update",
             "auth_app_delete",
+            "auth_sending_show",
+            "auth_sending_setup",
+            "auth_sending_publish",
+            "auth_sending_enable",
+            "auth_sending_disable",
             "run_runners_list",
             "run_runner_tags_set",
             "gresiq_app_list",
@@ -2948,7 +3165,10 @@ mod tests {
             "domains_show",
             "domains_dns_list",
             "domains_dns_set",
+            "domain_add",
             "domain_verify",
+            "domains_site_verifications_list",
+            "domains_site_verifications_add",
             "domains_contact_get",
             "domains_contact_set",
         ] {
@@ -3150,10 +3370,11 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 26] = [
+        const READ_ONLY: [&str; 28] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
+            "auth_sending_show",
             "deploy_plan",
             "deployment_show",
             "deployments",
@@ -3161,6 +3382,7 @@ mod tests {
             "domains_list",
             "domains_search",
             "domains_show",
+            "domains_site_verifications_list",
             "flags_get",
             "flags_list",
             "frontend_app_list",
