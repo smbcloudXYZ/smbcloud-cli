@@ -16,6 +16,23 @@ pub(crate) fn build_auth_apps_url(
     url_builder.build()
 }
 
+/// `outbound_config` under an Auth app, optionally with one of its actions.
+pub(crate) fn build_auth_sending_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    auth_app_id: &str,
+    action: Option<&str>,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/auth_apps");
+    url_builder.add_route(auth_app_id);
+    url_builder.add_route("outbound_config");
+    if let Some(action) = action {
+        url_builder.add_route(action);
+    }
+    url_builder.build()
+}
+
 pub(crate) fn build_auth_app_url(
     env: Environment,
     client: (&SmbClient, &str),

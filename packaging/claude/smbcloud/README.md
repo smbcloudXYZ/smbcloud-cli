@@ -1,12 +1,13 @@
 # smbCloud for Claude
 
-This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. The first part of the account it covers is smbCloud Mail: Claude can read the mail in your inboxes, search it, send messages from an inbox you own, and run a web search, all from the conversation.
+This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. The first part of the account it covers is smbCloud Mail: Claude can read the mail in your inboxes, search it, send messages from an inbox you own, run a web search, and add the verification record Google, Bing, Apple or Meta ask for on a domain you bought through smbCloud, all from the conversation.
 
 ## What you can ask
 
 - "What came in overnight on my support inbox?"
 - "Find the email from the accountant about the March invoice and summarize it."
 - "Reply to the last message in my sales inbox saying we can meet on Thursday."
+- "Add this Google Search Console value to example.com: google-site-verification=..."
 - "Search the web for the current DMARC recommendations and check them against my domain's setup."
 
 ## Tools
@@ -23,8 +24,10 @@ The plugin adds one MCP server, `smbcloud`, with these tools:
 | `list_sent_messages` | Lists messages sent from an inbox. |
 | `send_message` | Sends an email from one of your inboxes. This sends real mail. |
 | `web_search` | Searches the web. |
+| `domains_site_verifications_list` | Lists the verification records (Google Search Console, Bing, Apple, Meta) a domain you bought through smbCloud already publishes. |
+| `domains_site_verifications_add` | Adds one of those records to a domain you bought through smbCloud. It only adds and never replaces another record. |
 
-Claude can only reach inboxes that belong to the account you sign in with.
+Claude can only reach inboxes and domains that belong to the account you sign in with. Domains bought elsewhere are refused.
 
 ## Signing in
 
