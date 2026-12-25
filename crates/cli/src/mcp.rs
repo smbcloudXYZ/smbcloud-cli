@@ -431,6 +431,18 @@ struct DomainVerifyArgs {
     /// Publish the proof record through Cloudflare. The token is read from the
     /// CLOUDFLARE_API_TOKEN variable of this server's environment, never from here.
     cloudflare: Option<bool>,
+    /// Publish the proof record through Namecheap, with NAMECHEAP_API_USER and
+    /// NAMECHEAP_API_KEY from this server's environment, else the team's saved
+    /// login. Never pass a key here.
+    namecheap: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainAddArgs {
+    /// The domain name, for example example.com.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1738,11 +1750,31 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "Add a domain the team owns elsewhere to a project. Returns the domain \
+                       with the proof TXT record to publish before `domain_verify`."
+    )]
+    async fn domain_add(
+        &self,
+        Parameters(args): Parameters<DomainAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let domain =
+            crate::domains::add_project_domain(self.environment, &token, &project, &args.name)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&domain)
+    }
+
+    #[tool(
         description = "Prove a project's domain is the team's. By default it checks the \
                        proof TXT record the DNS already publishes. With `cloudflare` true it \
                        first publishes that record in the domain's Cloudflare zone, using the \
                        CLOUDFLARE_API_TOKEN set in this server's environment (Zone Read and \
-                       DNS Edit on that one zone). Never ask the user to paste a token here."
+                       DNS Edit on that one zone). With `namecheap` true it publishes it in the \
+                       team's Namecheap zone instead. Never ask the user to paste a token or key \
+                       here."
     )]
     async fn domain_verify(
         &self,
@@ -1751,7 +1783,22 @@ impl SmbMcpServer {
         let token = self.access_token()?;
         let project =
             crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
-        let domain = if args.cloudflare.unwrap_or(false) {
+        let cloudflare = args.cloudflare.unwrap_or(false);
+        let namecheap = args.namecheap.unwrap_or(false);
+        if cloudflare && namecheap {
+            return Err(invalid_request("Choose cloudflare or namecheap, not both."));
+        }
+        let domain = if namecheap {
+            let login = login_from_environment().map_err(to_error_data)?;
+            crate::domains::verify_through_namecheap(
+                self.environment,
+                &token,
+                &project,
+                &args.name,
+                login.as_ref(),
+            )
+            .await
+        } else if cloudflare {
             let cloudflare_token = std::env::var(crate::domains::CLOUDFLARE_TOKEN_ENV)
                 .ok()
                 .map(|value| value.trim().to_string())
@@ -3118,6 +3165,7 @@ mod tests {
             "domains_show",
             "domains_dns_list",
             "domains_dns_set",
+            "domain_add",
             "domain_verify",
             "domains_site_verifications_list",
             "domains_site_verifications_add",
