@@ -3,12 +3,15 @@
 smbCloud ships a plugin for OpenAI's plugin directory, which ChatGPT and Codex
 share. It is listed as **smbCloud** in the Productivity category and bundles
 the hosted MCP server at `https://api.smbcloud.xyz/v1/mcp`, with OAuth sign-in.
-Today the server covers the user's smbCloud Mail inboxes plus web search.
+Today the server covers the user's smbCloud Mail inboxes, web search, and
+site-verification records on domains bought through smbCloud.
 
 OpenAI approved the first version in November 2026. The listing is at
 <https://chatgpt.com/plugins/plugin_asdk_app_6b076b5ce4508191b14716204db8a61b>.
 Version 1.5.0 was submitted on 2026-12-19; until it is approved and published,
-1.2.4 is the live package. No listing version between the two was uploaded.
+1.2.4 is the live package. No listing version between the two was uploaded. Version 1.7.0 was never
+uploaded either: its only change was `mcp.json`, and 1.8.0 replaces it with the
+site-verification tools and their review test cases.
 
 It is the same plugin as the [Claude plugin](./claude-plugin.md), packaged a
 second time because OpenAI uses its own manifest fields and takes an upload
