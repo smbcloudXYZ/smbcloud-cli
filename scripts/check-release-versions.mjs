@@ -148,8 +148,27 @@ expectPlugin(
   "smbCloud",
 );
 expectPlugin("MCP server URL", claudeServers.smbcloud?.url, openaiServers.smbcloud?.url, "https://api.smbcloud.xyz/v1/mcp");
-if (Object.keys(claudeServers).length !== 1 || Object.keys(openaiServers).length !== 1) {
-  pluginMismatches.push("each plugin must bundle exactly one MCP server, smbcloud");
+if (Object.keys(openaiServers).join() !== "smbcloud") {
+  pluginMismatches.push("the OpenAI plugin must bundle exactly one MCP server, smbcloud");
+}
+if (Object.keys(claudeServers).sort().join() !== "smbcloud,smbcloud-cli") {
+  pluginMismatches.push("the Claude plugin must bundle exactly smbcloud and smbcloud-cli");
+}
+
+// The Claude plugin runs the CLI from npm. The pin is exact and raised by hand:
+// the plugin directory scans main on push, before that release's npm package
+// exists, so the pin must already be published and is not synced with releases.
+const cliServer = claudeServers["smbcloud-cli"];
+const cliPin = cliServer?.args?.[1]?.match(/^@smbcloud\/cli@(\d+)\.(\d+)\.(\d+)$/);
+if (cliServer?.command !== "npx" || cliServer.args.join(" ") !== `-y ${cliServer.args[1]} --mcp` || !cliPin) {
+  pluginMismatches.push("smbcloud-cli must run: npx -y @smbcloud/cli@<exact version> --mcp");
+} else {
+  const pinned = cliPin.slice(1).map(Number);
+  const release = expectedVersion.split(".").map(Number);
+  const firstDifference = pinned.findIndex((part, index) => part !== release[index]);
+  if (firstDifference !== -1 && pinned[firstDifference] > release[firstDifference]) {
+    pluginMismatches.push(`smbcloud-cli pins ${pinned.join(".")}, newer than ${expectedVersion}`);
+  }
 }
 
 if (pluginMismatches.length > 0) {

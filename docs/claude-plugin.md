@@ -11,10 +11,17 @@ smbCloud. The same plugin is listed in OpenAI's directory; see
 Claude approved the first version in December 2026. It is listed in
 [Claude's plugin directory](https://claude.ai/customize/plugins/id/bd0515d8-8890-41d2-a683-9f4eebbd6834%40anthropic-plugin-directory?via=directory).
 
-The plugin is separate from `smb --mcp`. The hosted server exposes the mail and
-web search tools for now and signs users in with OAuth. The full tool set (projects,
-deployments, tenants, Auth apps) stays in the local `smb --mcp` server, which
-needs the CLI installed and only works in Claude Code. See [MCP Server](./mcp.md).
+The plugin bundles two servers. The hosted one signs users in with OAuth and
+works in claude.ai chat, Cowork and Claude Code. `smbcloud-cli` runs
+`npx -y @smbcloud/cli@<version> --mcp`, the full tool set, for Claude Code. See
+[MCP Server](./mcp.md).
+
+The directory allows npm packages only for organizations with Verified status,
+and holds every version with a pinned `npx` server for a reviewer. Do not merge
+a change that adds or moves this server to `main` without that status.
+
+Raise the pin by hand, to a version already on npm: the directory scans `main`
+on push, before that release's packages are published.
 
 ## Layout
 
@@ -23,14 +30,14 @@ packaging/claude/smbcloud/
   .claude-plugin/
     plugin.json    manifest: name, version, license, icon, privacy policy URL
     icon.png       square PNG, 512 to 2048 px
-  .mcp.json        the hosted server, type http
+  .mcp.json        the hosted server (http) and the CLI server (stdio, via npx)
   README.md        the listing text
 ```
 
-The plugin has no scripts, hooks, or `bin/` directory. A `bin/` directory would
-stop claude.ai and Cowork from installing the plugin, and the directory holds
-scripts and launchers for manual review. `.mcp.json` holds no credentials: the
-user signs in through OAuth when they first use it.
+The plugin folder has no scripts, hooks, or `bin/` directory. A `bin/` directory
+would stop claude.ai and Cowork from installing the plugin. `.mcp.json` holds no
+credentials: the hosted server signs the user in through OAuth, and the CLI
+server uses the login from `smb login`.
 
 `plugin.json` carries `"name": "smbcloud"`. The name is permanent after the first
 release, so do not change it. The display name (`displayName`) can change.
@@ -98,9 +105,8 @@ These rules caused real validation findings or are easy to break later:
 - Only text, SVG, PNG, JPEG, GIF, WebP, and fonts are allowed in the plugin folder.
   Symlinks are not allowed for loaded files.
 - No real credentials in any file.
-- A package launcher such as `npx` or `uvx` has to pin an exact version, and even
-  then the plugin goes to manual review. That is why the plugin uses the hosted
-  server instead of `npx @smbcloud/cli --mcp`.
+- A package launcher such as `npx` has to pin an exact version, and the plugin
+  then goes to a reviewer.
 
 ## Requirements on the hosted server
 
