@@ -5,8 +5,12 @@ use crate::{
         auth_app::{
             create_auth_app, delete_auth_app, get_auth_app, get_auth_apps, update_auth_app,
         },
-        cli::Commands,
-        render::{print_auth_app_detail, print_auth_apps},
+        cli::{Commands, SendingCommands},
+        render::{print_auth_app_detail, print_auth_apps, print_sending_status},
+        sending::{
+            change_sending, login_from_environment_or_prompt, publish_to_namecheap, sending_status,
+            SendingAction,
+        },
     },
     mail::current_project::{resolve_optional_project_id, resolve_required_project_id},
     token::get_smb_token::get_smb_token,
@@ -32,6 +36,7 @@ pub async fn process_cloud_auth(env: Environment, commands: Commands) -> Result<
             support_email,
         } => process_auth_app_update(env, id, name, support_email).await,
         Commands::Delete { id } => process_auth_app_delete(env, id).await,
+        Commands::Sending { command } => process_sending(env, command).await,
     }
 }
 
@@ -152,6 +157,43 @@ async fn process_auth_app_delete(env: Environment, id: String) -> Result<Command
             msg: fail_message(&error.to_string()),
         }),
     }
+}
+
+async fn process_sending(env: Environment, command: SendingCommands) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let status = match command {
+        SendingCommands::Status { id } => {
+            let id = normalize_required("Auth app id", id)?;
+            sending_status(env, &access_token, &id).await?
+        }
+        SendingCommands::Setup { id } => {
+            let id = normalize_required("Auth app id", id)?;
+            change_sending(env, &access_token, &id, SendingAction::Setup).await?
+        }
+        SendingCommands::Publish { id, namecheap: _ } => {
+            let id = normalize_required("Auth app id", id)?;
+            let login = login_from_environment_or_prompt()?;
+            publish_to_namecheap(env, &access_token, &id, login.as_ref()).await?
+        }
+        SendingCommands::Enable { id } => {
+            let id = normalize_required("Auth app id", id)?;
+            change_sending(env, &access_token, &id, SendingAction::Enable).await?
+        }
+        SendingCommands::Disable { id } => {
+            let id = normalize_required("Auth app id", id)?;
+            let confirmed = confirm_delete(
+                "Stop sending confirmation",
+                &format!("Stop Auth app #{id} sending mail from its domain"),
+            )?;
+            if !confirmed {
+                return Ok(done_result("Cancelled."));
+            }
+            change_sending(env, &access_token, &id, SendingAction::Disable).await?
+        }
+    };
+
+    print_sending_status(&status);
+    Ok(done_result("Done."))
 }
 
 fn loading_spinner(message: &str) -> Spinner {
