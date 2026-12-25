@@ -1,7 +1,7 @@
 <!-- LOGO -->
 <h1>
 <p align="center">
-  <img src="https://avatars.githubusercontent.com/u/89791739?s=200&v=4" alt="smbCloud Logo" width="128">
+  <img src="https://raw.githubusercontent.com/smbcloudXYZ/smbcloud-ascapi/development/docs/assets/smbcloud-mark.png" alt="smbCloud Logo" width="128">
   <br>smbCloud CLI
 </h1>
   <p align="center">
