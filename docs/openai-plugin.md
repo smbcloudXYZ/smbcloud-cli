@@ -1,7 +1,7 @@
 # OpenAI plugin (ChatGPT and Codex)
 
 smbCloud ships a plugin for OpenAI's plugin directory, which ChatGPT and Codex
-share. It is listed as **smbCloud** in the Productivity category and bundles
+share. It is listed as **smbCloud** in the Communication category and bundles
 the hosted MCP server at `https://api.smbcloud.xyz/v1/mcp`, with OAuth sign-in.
 Today the server covers the user's smbCloud Mail inboxes, web search, and
 site-verification records on domains bought through smbCloud.
@@ -169,7 +169,8 @@ with Apps Management Write, after the organization's identity is verified:
    (prefilled from `plugin.json`), and a justification for each tool annotation.
 4. Submit for review and complete the attestations. Answer any non-blocking
    finding in the submission context; the first submission had one about the
-   category, since the listing is broader than today's tools. Feedback arrives by
+   category, which was Productivity then. It is Communication now because most
+   tools are Mail. Feedback arrives by
    email.
 5. After approval, publish from the portal.
 
