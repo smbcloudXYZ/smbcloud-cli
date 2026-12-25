@@ -35,4 +35,46 @@ pub enum Commands {
         #[clap(long, required = true)]
         id: String,
     },
+    #[clap(about = "Set up the domain an Auth app sends mail from: its support email's.")]
+    Sending {
+        #[clap(subcommand)]
+        command: SendingCommands,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum SendingCommands {
+    #[clap(about = "Show the DNS records, and whether the domain is verified and allowed.")]
+    Status {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+    },
+    #[clap(about = "Register the domain and get the DNS records to publish.")]
+    Setup {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+    },
+    #[clap(
+        about = "Write the DNS records at your DNS host. MX and SPF are left alone.",
+        long_about = "Write the DNS records at your DNS host. MX and SPF are left alone.\n\n\
+                      With --namecheap, the login is read from NAMECHEAP_API_USER and \
+                      NAMECHEAP_API_KEY, or asked for. Leave it empty to use the login your \
+                      team saved."
+    )]
+    Publish {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+        #[clap(long, required = true, help = "The domain is hosted at Namecheap.")]
+        namecheap: bool,
+    },
+    #[clap(about = "Let the Auth app send from the domain, once it is verified.")]
+    Enable {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+    },
+    #[clap(about = "Stop the Auth app sending from the domain.")]
+    Disable {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+    },
 }
