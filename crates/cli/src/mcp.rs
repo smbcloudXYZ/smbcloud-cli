@@ -385,6 +385,28 @@ struct DomainsDnsSetArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainSiteVerificationsListArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DomainSiteVerificationsAddArgs {
+    /// The domain name, as added to the project.
+    name: String,
+    /// Who asked for the record: google, bing, apple, meta, or txt for any other TXT record.
+    service: crate::domains::SiteVerificationService,
+    /// The value they gave, the whole string or just the token.
+    value: String,
+    /// Only for `txt`: `@` for the apex, or a label such as `_acme`.
+    record_name: Option<String>,
+    /// Project ID. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainVerifyArgs {
     /// The domain name, as added to the project.
     name: String,
@@ -1734,6 +1756,54 @@ impl SmbMcpServer {
         json_result(&domain)
     }
 
+    #[tool(
+        description = "List the site-verification records (Google Search Console, Bing, Apple, \
+                       Meta) a domain bought through smbCloud already publishes, with whether each \
+                       one is answering yet.",
+        annotations(read_only_hint = true)
+    )]
+    async fn domains_site_verifications_list(
+        &self,
+        Parameters(args): Parameters<DomainSiteVerificationsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let found =
+            crate::domains::site_verifications(self.environment, &token, &project, &args.name)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&found)
+    }
+
+    #[tool(
+        description = "Publish a site-verification record on a domain bought through smbCloud. It \
+                       adds the record and never replaces or removes another, so an existing SPF \
+                       or verification record stays. Names bought elsewhere are refused. Show the \
+                       user the value and ask before publishing.",
+        annotations(destructive_hint = false, open_world_hint = true)
+    )]
+    async fn domains_site_verifications_add(
+        &self,
+        Parameters(args): Parameters<DomainSiteVerificationsAddArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let added = crate::domains::add_site_verification(
+            self.environment,
+            &token,
+            &project,
+            &args.name,
+            args.service,
+            &args.value,
+            args.record_name.as_deref(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&added)
+    }
+
     #[tool(description = "Show a team's registrant contact. It holds personal data.")]
     async fn domains_contact_get(
         &self,
@@ -2949,6 +3019,8 @@ mod tests {
             "domains_dns_list",
             "domains_dns_set",
             "domain_verify",
+            "domains_site_verifications_list",
+            "domains_site_verifications_add",
             "domains_contact_get",
             "domains_contact_set",
         ] {
@@ -3150,7 +3222,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 26] = [
+        const READ_ONLY: [&str; 27] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -3161,6 +3233,7 @@ mod tests {
             "domains_list",
             "domains_search",
             "domains_show",
+            "domains_site_verifications_list",
             "flags_get",
             "flags_list",
             "frontend_app_list",

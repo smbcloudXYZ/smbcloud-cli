@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::json;
 use smbcloud_model::domains::{
     DomainQuote, DomainRegistration, DomainSearch, ProjectDomain, RegistrantContact,
+    SiteVerificationAdded, SiteVerificationRecord, SiteVerifications,
 };
 use smbcloud_network::environment::Environment;
 use smbcloud_networking::smb_base_url_builder;
@@ -75,6 +76,83 @@ pub enum Commands {
     Contact {
         #[clap(subcommand)]
         command: ContactCommands,
+    },
+    #[clap(
+        name = "site-verification",
+        about = "Publish the record Google, Bing, Apple or Meta ask for, on a name bought here."
+    )]
+    SiteVerification {
+        #[clap(subcommand)]
+        command: SiteVerificationCommands,
+    },
+}
+
+/// The services that can be asked for a verification record. The API takes the
+/// same lowercase keys.
+#[derive(
+    clap::ValueEnum,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum SiteVerificationService {
+    #[clap(help = "Google Search Console: a google-site-verification TXT record.")]
+    Google,
+    #[clap(help = "Bing Webmaster Tools: a CNAME to verify.bing.com.")]
+    Bing,
+    #[clap(help = "Apple: an apple-domain-verification TXT record.")]
+    Apple,
+    #[clap(help = "Meta: a facebook-domain-verification TXT record.")]
+    Meta,
+    #[clap(help = "Any other TXT record, at the apex or a label of the domain.")]
+    Txt,
+}
+
+impl SiteVerificationService {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Google => "google",
+            Self::Bing => "bing",
+            Self::Apple => "apple",
+            Self::Meta => "meta",
+            Self::Txt => "txt",
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum SiteVerificationCommands {
+    #[clap(about = "Show the verification records a domain already publishes.")]
+    List {
+        #[clap(help = "The domain name, as added to the project.")]
+        name: String,
+        #[clap(short, long, help = "Project id. Defaults to the selected project.")]
+        project: Option<String>,
+    },
+    #[clap(about = "Publish a verification record. Adds it and never replaces another.")]
+    Add {
+        #[clap(help = "The domain name, as added to the project.")]
+        name: String,
+        #[clap(long, value_enum, help = "Who asked for the record.")]
+        service: SiteVerificationService,
+        #[clap(
+            long,
+            help = "The value you were given: the whole string or just the token."
+        )]
+        value: String,
+        #[clap(
+            long,
+            help = "Only for `txt`: `@` for the apex, or a label such as `_acme`."
+        )]
+        record_name: Option<String>,
+        #[clap(short, long, help = "Project id. Defaults to the selected project.")]
+        project: Option<String>,
     },
 }
 
@@ -390,6 +468,69 @@ pub(crate) async fn verify_through_cloudflare(
     send(authorized(Client::new().post(url), token).json(&body)).await
 }
 
+/// The verification records a domain publishes, and whether smbCloud holds its zone.
+pub(crate) async fn site_verifications(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+) -> Result<SiteVerifications> {
+    let domain = project_domain(env, token, project, name).await?;
+    let url = project_domains_url(
+        env,
+        project,
+        &[&domain.id.to_string(), "site_verifications"],
+    )?;
+    send(authorized(Client::new().get(url), token)).await
+}
+
+/// The body the API reads. `name` only counts for the generic `txt` service.
+fn site_verification_body(
+    service: SiteVerificationService,
+    value: &str,
+    record_name: Option<&str>,
+) -> serde_json::Value {
+    let mut body = json!({ "provider": service.key(), "value": value });
+    if let (SiteVerificationService::Txt, Some(record_name)) = (service, record_name) {
+        body["name"] = json!(record_name);
+    }
+    body
+}
+
+/// Adds the record. Nothing already in the zone is changed or removed.
+pub(crate) async fn add_site_verification(
+    env: Environment,
+    token: &str,
+    project: &str,
+    name: &str,
+    service: SiteVerificationService,
+    value: &str,
+    record_name: Option<&str>,
+) -> Result<SiteVerificationAdded> {
+    let domain = project_domain(env, token, project, name).await?;
+    let url = project_domains_url(
+        env,
+        project,
+        &[&domain.id.to_string(), "site_verifications"],
+    )?;
+    let body = site_verification_body(service, value, record_name);
+    send(authorized(Client::new().post(url), token).json(&body)).await
+}
+
+fn print_site_verification(record: &SiteVerificationRecord) {
+    let status = if record.status == "present" {
+        style("Live").green()
+    } else {
+        style("Propagating").yellow()
+    };
+    println!(
+        "{} {} {} [{status}]",
+        record.kind,
+        style(&record.name).bold(),
+        record.value
+    );
+}
+
 fn cloudflare_token_from(value: Option<String>) -> Option<String> {
     value
         .map(|value| value.trim().to_string())
@@ -523,6 +664,51 @@ pub async fn process_domains(env: Environment, commands: Commands) -> Result<Com
             println!("{} is verified.", style(&domain.name).bold());
             Ok(done("Done."))
         }
+        Commands::SiteVerification { command } => match command {
+            SiteVerificationCommands::List { name, project } => {
+                let project = crate::flags::project_id(env, project)?;
+                let found = site_verifications(env, &token, &project, &name).await?;
+                if !found.registered {
+                    return Ok(done(
+                        "This domain was not bought through smbCloud Domains. Add the record at \
+                         your DNS host.",
+                    ));
+                }
+                for record in &found.records {
+                    print_site_verification(record);
+                }
+                Ok(done(if found.records.is_empty() {
+                    "No verification records yet."
+                } else {
+                    "Done."
+                }))
+            }
+            SiteVerificationCommands::Add {
+                name,
+                service,
+                value,
+                record_name,
+                project,
+            } => {
+                let project = crate::flags::project_id(env, project)?;
+                let added = add_site_verification(
+                    env,
+                    &token,
+                    &project,
+                    &name,
+                    service,
+                    &value,
+                    record_name.as_deref(),
+                )
+                .await?;
+                print_site_verification(&added.record);
+                Ok(done(if added.status == "present" {
+                    "Published and answering. You can verify now."
+                } else {
+                    "Published. It is not answering yet, so wait a minute before you verify."
+                }))
+            }
+        },
         Commands::Contact { command } => match command {
             ContactCommands::Get { tenant } => {
                 match get_contact(env, &token, tenant_id(env, tenant)?).await? {
@@ -590,5 +776,38 @@ mod tests {
     fn a_purchase_id_cannot_leave_its_path() {
         assert!(id_segment("e475dff8-a603-4abc-8201-5a6894100013").is_ok());
         assert!(id_segment("../contact").is_err());
+    }
+    #[test]
+    fn only_txt_sends_a_record_name() {
+        assert_eq!(
+            site_verification_body(
+                SiteVerificationService::Google,
+                "google-site-verification=a",
+                Some("x")
+            ),
+            json!({"provider": "google", "value": "google-site-verification=a"})
+        );
+        assert_eq!(
+            site_verification_body(SiteVerificationService::Txt, "v", Some("_acme")),
+            json!({"provider": "txt", "value": "v", "name": "_acme"})
+        );
+        assert_eq!(
+            site_verification_body(SiteVerificationService::Txt, "v", None),
+            json!({"provider": "txt", "value": "v"})
+        );
+    }
+
+    #[test]
+    fn service_keys_match_the_api() {
+        for (service, key) in [
+            (SiteVerificationService::Google, "google"),
+            (SiteVerificationService::Bing, "bing"),
+            (SiteVerificationService::Apple, "apple"),
+            (SiteVerificationService::Meta, "meta"),
+            (SiteVerificationService::Txt, "txt"),
+        ] {
+            assert_eq!(service.key(), key);
+            assert_eq!(serde_json::to_value(service).unwrap(), json!(key));
+        }
     }
 }

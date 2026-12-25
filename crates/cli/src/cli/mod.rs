@@ -259,6 +259,51 @@ pub enum AdminCommands {
     },
 }
 
+#[derive(Subcommand)]
+pub enum ControlKitCommands {
+    #[clap(about = "Build a signed ControlKit XCTest runner for a physical device.")]
+    Build {
+        #[arg(long)]
+        project_path: PathBuf,
+        #[arg(long, default_value = "ControlKit")]
+        scheme: String,
+        #[arg(long, default_value = "Release")]
+        configuration: String,
+        #[arg(long)]
+        device_udid: String,
+        #[arg(long)]
+        derived_data_path: PathBuf,
+    },
+    #[clap(about = "Start a built ControlKit XCTest runner on a physical device.")]
+    Start {
+        #[arg(long)]
+        device_udid: String,
+        #[arg(long)]
+        xctestrun_path: PathBuf,
+        #[arg(long, default_value = "::")]
+        listen_host: String,
+        #[arg(long, default_value_t = 12004)]
+        listen_port: u16,
+        #[arg(long, default_value_t = 120)]
+        timeout_seconds: u64,
+        #[arg(long)]
+        log_path: Option<PathBuf>,
+    },
+    #[clap(about = "Call a running ControlKit JSON-RPC method.")]
+    Call {
+        #[arg(long, required_unless_present = "host", conflicts_with = "host")]
+        device_udid: Option<String>,
+        #[arg(long, conflicts_with = "device_udid")]
+        host: Option<String>,
+        #[arg(long, default_value_t = 12004)]
+        port: u16,
+        #[arg(long)]
+        method: String,
+        #[arg(long, default_value = "{}")]
+        params: String,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,49 +395,4 @@ mod tests {
             clap::error::ErrorKind::MissingRequiredArgument
         );
     }
-}
-
-#[derive(Subcommand)]
-pub enum ControlKitCommands {
-    #[clap(about = "Build a signed ControlKit XCTest runner for a physical device.")]
-    Build {
-        #[arg(long)]
-        project_path: PathBuf,
-        #[arg(long, default_value = "ControlKit")]
-        scheme: String,
-        #[arg(long, default_value = "Release")]
-        configuration: String,
-        #[arg(long)]
-        device_udid: String,
-        #[arg(long)]
-        derived_data_path: PathBuf,
-    },
-    #[clap(about = "Start a built ControlKit XCTest runner on a physical device.")]
-    Start {
-        #[arg(long)]
-        device_udid: String,
-        #[arg(long)]
-        xctestrun_path: PathBuf,
-        #[arg(long, default_value = "::")]
-        listen_host: String,
-        #[arg(long, default_value_t = 12004)]
-        listen_port: u16,
-        #[arg(long, default_value_t = 120)]
-        timeout_seconds: u64,
-        #[arg(long)]
-        log_path: Option<PathBuf>,
-    },
-    #[clap(about = "Call a running ControlKit JSON-RPC method.")]
-    Call {
-        #[arg(long, required_unless_present = "host", conflicts_with = "host")]
-        device_udid: Option<String>,
-        #[arg(long, conflicts_with = "device_udid")]
-        host: Option<String>,
-        #[arg(long, default_value_t = 12004)]
-        port: u16,
-        #[arg(long)]
-        method: String,
-        #[arg(long, default_value = "{}")]
-        params: String,
-    },
 }
