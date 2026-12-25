@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/smbcloudXYZ/smbcloud-ascapi/development/docs/assets/smbcloud-mark.png" alt="smbCloud Logo" width="96">
+  <img src="https://raw.githubusercontent.com/smbcloudXYZ/smbcloud-ascapi/d0b9b2dbe3af35292cbfa80497a89cd9c631c916/docs/assets/smbcloud-mark.png" alt="smbCloud Logo" width="96">
 </p>
 
 <h1 align="center">smbCloud CLI</h1>
