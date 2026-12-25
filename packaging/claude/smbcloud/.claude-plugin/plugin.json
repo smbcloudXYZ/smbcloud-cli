@@ -1,7 +1,7 @@
 {
   "name": "smbcloud",
   "displayName": "smbCloud",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Work with your smbCloud account from a conversation with Claude. That means reading and sending email from your smbCloud Mail inboxes, searching the web, and adding the record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud. Signs in with your smbCloud account.",
   "author": {
     "name": "smbCloud",
