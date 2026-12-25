@@ -3,6 +3,14 @@
     "smbcloud": {
       "type": "http",
       "url": "https://api.smbcloud.xyz/v1/mcp"
+    },
+    "smbcloud-cli": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@smbcloud/cli@1.8.1",
+        "--mcp"
+      ]
     }
   }
 }

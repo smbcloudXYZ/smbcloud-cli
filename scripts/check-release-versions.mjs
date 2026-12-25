@@ -153,9 +153,13 @@ const openaiKeywords = (openaiPlugin.keywords ?? []).join(", ");
 if (claudeKeywords !== openaiKeywords) {
   pluginMismatches.push(`keywords: Claude [${claudeKeywords}], OpenAI [${openaiKeywords}]`);
 }
-if (Object.keys(claudeServers).length !== 1 || Object.keys(openaiServers).length !== 1) {
-  pluginMismatches.push("each plugin must bundle exactly one MCP server, smbcloud");
+if (Object.keys(openaiServers).join() !== "smbcloud") {
+  pluginMismatches.push("the OpenAI plugin must bundle exactly one MCP server, smbcloud");
 }
+if (Object.keys(claudeServers).sort().join() !== "smbcloud,smbcloud-cli") {
+  pluginMismatches.push("the Claude plugin must bundle exactly smbcloud and smbcloud-cli");
+}
+checkCliServer("the Claude plugin CLI server", claudeServers["smbcloud-cli"]);
 
 // A plugin that runs the CLI from npm pins an exact version and raises it by
 // hand. Its marketplace or directory follows main, which moves before a
