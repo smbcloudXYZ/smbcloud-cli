@@ -7,7 +7,7 @@ This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. Th
 - "What came in overnight on my support inbox?"
 - "Find the email from the accountant about the March invoice and summarize it."
 - "Reply to the last message in my sales inbox saying we can meet on Thursday."
-- "Add this Google Search Console value to example.com: google-site-verification=..."
+- "Add this Google Search Console verification value to the domain I bought through smbCloud."
 - "Search the web for the current DMARC recommendations and check them against my domain's setup."
 
 ## Tools
