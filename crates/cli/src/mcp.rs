@@ -3016,7 +3016,6 @@ mod tests {
             "domains_buy",
             "domains_list",
             "domains_show",
-            "domains_site_verifications_list",
             "domains_dns_list",
             "domains_dns_set",
             "domain_verify",
