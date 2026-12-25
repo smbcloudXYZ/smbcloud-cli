@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "smbcloud",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Work with your smbCloud account from a conversation. That means reading, searching and sending email from your smbCloud Mail inboxes, searching the web, and adding the verification record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud.",
   "author": {
     "name": "smbCloud",
