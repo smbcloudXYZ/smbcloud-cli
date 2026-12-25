@@ -109,6 +109,42 @@ impl ProjectDomain {
     }
 }
 
+/// A service that asks for a record to prove a domain is yours.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteVerificationProvider {
+    pub key: String,
+    pub label: String,
+    pub hint: String,
+}
+
+/// One verification record in a domain's zone. `status` is `present` once the
+/// domain's own nameservers answer with it, `propagating` before that.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteVerificationRecord {
+    pub provider: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    pub value: String,
+    pub status: String,
+}
+
+/// What `GET .../site_verifications` returns. `registered` is false for a name
+/// that was not bought through smbCloud Domains.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteVerifications {
+    pub registered: bool,
+    pub providers: Vec<SiteVerificationProvider>,
+    pub records: Vec<SiteVerificationRecord>,
+}
+
+/// What `POST .../site_verifications` returns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteVerificationAdded {
+    pub status: String,
+    pub record: SiteVerificationRecord,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +157,15 @@ mod tests {
             serde_json::to_string(&RegistrationState::Active).unwrap(),
             "4"
         );
+    }
+
+    #[test]
+    fn a_site_verification_record_reads_the_api_shape() {
+        let body = r#"{"registered":true,"providers":[{"key":"google","label":"Google Search Console","hint":"h"}],
+            "records":[{"provider":"google","type":"TXT","name":"example.com","value":"google-site-verification=abc","status":"present"}]}"#;
+        let parsed: SiteVerifications = serde_json::from_str(body).unwrap();
+        assert!(parsed.registered);
+        assert_eq!(parsed.records[0].kind, "TXT");
+        assert_eq!(parsed.records[0].status, "present");
     }
 }
