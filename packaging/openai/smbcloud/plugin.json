@@ -26,7 +26,7 @@
         "shortDescription": "Your smbCloud account, in chat",
         "longDescription": "smbCloud connects ChatGPT to your smbCloud account. The first part of the account it reaches is smbCloud Mail: ask about the mail you received, find a message by subject, sender or text, read it in full, look back at what you sent, and send email from an inbox you own. A web search tool can look things up while you work through your mail.\n\nIt can also publish a site-verification record on a domain you bought through smbCloud Domains. Google Search Console, Bing, Apple and Meta each give you a value to prove the domain is yours: paste it into the chat and the plugin adds the record, and shows whether it is answering yet. It only adds a record and never replaces or removes another. Domains bought elsewhere are refused.\n\nYou sign in with your smbCloud account and approve access on an smbCloud page. The plugin can reach only the inboxes and domains that belong to that account. Sending and publishing are never automatic: ChatGPT asks before it sends a message or adds a record, and mail goes out from your own address.\n\nTool calls go to the smbCloud API. Web search queries are passed to a third-party search provider named in the smbCloud privacy policy.",
         "developerName": "smbCloud",
-        "category": "Productivity",
+        "category": "Communication",
         "capabilities": [
           "Read",
           "Write"
