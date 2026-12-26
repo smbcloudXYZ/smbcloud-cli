@@ -446,6 +446,8 @@ A gem that does not exist yet needs a pending publisher from the owner's profile
 
 Complete a partial release with `gh run rerun <run-id> --failed`. The push loop skips files that are already published. A re-run keeps the original workflow file, so a workflow fix needs a new dispatch.
 
+A macOS job cancelled with `The job was not acquired by Runner of type hosted` never ran: GitHub had no macOS arm64 runner free. Rerun it as above. Each attempt can take about 15 minutes to give up and it can fail several times in a row, so check back later instead of looping on it. Jobs that depend on it are skipped, so check the registry to see what did publish.
+
 ### NuGet — trusted publishing, configured per workflow
 
 `release-nuget.yml` (SmbCloud.Cli) and `release-xcrs-nuget.yml` (SmbCloud.Xcrs) publish over OIDC. There is no `NUGET_API_KEY` secret. Only the `publish-nuget` job has `id-token: write`, so the build and smoke-test jobs get no OIDC token. The job runs `NuGet/login@v1`, which exchanges the OIDC token for an API key that lasts about an hour, and passes the step output to `dotnet nuget push` seconds later:
