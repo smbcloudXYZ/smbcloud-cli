@@ -55,6 +55,7 @@ use {
     },
     smbcloud_model::{
         app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
+        deploy_config::DeployConfig,
         deploy_config_update::DeployConfigUpdate,
         frontend_app::{AppType, DeployRepoCreate, FrontendAppCreate, RepoKind},
         mail::{
@@ -137,6 +138,22 @@ impl SmbMcpServer {
 /// Serialize any JSON-able value into a single-content successful tool result.
 fn json_result<T: serde::Serialize>(value: &T) -> Result<CallToolResult, ErrorData> {
     Ok(CallToolResult::success(vec![ContentBlock::json(value)?]))
+}
+
+/// A deploy config for the chat: the names of the app's environment variables
+/// and never their values. `smb deploy` needs the values, so the shared model
+/// keeps them.
+fn without_env_values(config: &DeployConfig) -> Result<serde_json::Value, ErrorData> {
+    let mut value = serde_json::to_value(config).map_err(to_error_data)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("pm2_env");
+        if let Some(vars) = &config.pm2_env {
+            let mut names: Vec<&str> = vars.keys().map(String::as_str).collect();
+            names.sort_unstable();
+            fields.insert("env_var_names".to_owned(), serde_json::json!(names));
+        }
+    }
+    Ok(value)
 }
 
 fn text_result(message: impl Into<String>) -> Result<CallToolResult, ErrorData> {
@@ -3157,7 +3174,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
-                       paths, build commands), returned as JSON.",
+                       paths, build commands), returned as JSON. Environment variables are \
+                       listed by name, never with their values.",
         annotations(
             title = "Show Deploy Config",
             read_only_hint = false,
@@ -3173,7 +3191,7 @@ impl SmbMcpServer {
             get_deploy_config(self.environment, client(), token, &args.frontend_app_id)
                 .await
                 .map_err(to_error_data)?;
-        json_result(&deploy_config)
+        json_result(&without_env_values(&deploy_config)?)
     }
 
     #[tool(
@@ -3204,7 +3222,7 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&deploy_config)
+        json_result(&without_env_values(&deploy_config)?)
     }
 
     // ── Local tools: act on a directory, run non-interactively ───────────
@@ -3803,6 +3821,35 @@ mod tests {
 
         let without = payload(serde_json::json!({ "project_id": 1, "name": "site" }));
         assert_eq!(without.deploy_repo_id, None);
+    }
+
+    #[test]
+    fn deploy_config_lists_variable_names_and_never_values() {
+        let config = |env: serde_json::Value| {
+            let mut config = serde_json::json!({
+                "id": "one", "name": "site", "runner": 0, "deployment_method": 1,
+                "kind": "nextjs-ssr"
+            });
+            if !env.is_null() {
+                config["pm2_env"] = env;
+            }
+            let config: DeployConfig = serde_json::from_value(config).expect("config");
+            without_env_values(&config).expect("json")
+        };
+
+        let shown = config(serde_json::json!({ "TOKEN": "hunter2", "API_KEY": "hunter2" }));
+        assert!(!shown.to_string().contains("hunter2"));
+        assert!(shown.get("pm2_env").is_none());
+        assert_eq!(
+            shown["env_var_names"],
+            serde_json::json!(["API_KEY", "TOKEN"])
+        );
+        assert_eq!(shown["kind"], "nextjs-ssr");
+
+        // An update response carries no variables, which is not "no variables".
+        assert!(config(serde_json::Value::Null)
+            .get("env_var_names")
+            .is_none());
     }
 
     #[test]
