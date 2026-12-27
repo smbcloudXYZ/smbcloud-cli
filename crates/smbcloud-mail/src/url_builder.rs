@@ -39,6 +39,27 @@ pub(crate) fn build_mail_inboxes_url(
     url_builder.build()
 }
 
+pub(crate) fn build_mailx_apps_url(env: Environment, client: (&SmbClient, &str)) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/mailx/mail_apps");
+    url_builder.build()
+}
+
+pub(crate) fn build_mailx_send_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    mail_app_id: &str,
+    inbox_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/mailx/mail_apps");
+    url_builder.add_route(mail_app_id);
+    url_builder.add_route("inboxes");
+    url_builder.add_route(inbox_id);
+    url_builder.add_route("send_message");
+    url_builder.build()
+}
+
 pub(crate) fn build_mail_inbox_url(
     env: Environment,
     client: (&SmbClient, &str),

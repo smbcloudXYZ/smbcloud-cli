@@ -27,7 +27,7 @@ use {
         deploy::env_vars::{check_name, Import},
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
-            send::{resolve_api_key, send_email, OutboundEmail},
+            send::{send_mail, OutboundEmail},
         },
         project::crud_create::{create_workspace, write_smb_config, AppInput, RepoInput},
         token::get_smb_token::get_smb_token,
@@ -711,8 +711,8 @@ struct MailInboxTestArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct MailSendArgs {
-    /// Sender address. Must sit on the verified domain of the Mail app the
-    /// configured API key belongs to.
+    /// Sender address. With an API key, any address on its Mail app's
+    /// verified domain; without one, the sender address of one of your inboxes.
     from: String,
     /// One or more recipient addresses.
     to: Vec<String>,
@@ -2578,21 +2578,31 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Send a transactional email from a verified smbCloud Mail domain. \
-                       Returns the created message with its delivery status as JSON. \
-                       This tool authenticates with a Mail app API key from \
-                       SMB_MAIL_API_KEY, not the `smb login` session the other tools use.",
-        annotations(title = "Send Email", read_only_hint = false, destructive_hint = false)
+        description = "Send an email from a verified smbCloud Mail domain. Uses the Mail app \
+                       API key in SMB_MAIL_API_KEY when set, and otherwise your `smb login` \
+                       session, which sends plain text from one of your inboxes: html, cc, \
+                       bcc, reply_to and idempotency_key need the key. Returns the sent \
+                       message as JSON. With the login a retry sends again, so check before \
+                       repeating a call that timed out.",
+        annotations(
+            title = "Send Email",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
     )]
     async fn mail_send(
         &self,
         Parameters(args): Parameters<MailSendArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let api_key = resolve_api_key(None).map_err(|error| invalid_request(error.to_string()))?;
-
-        let sent = send_email(
+        let token = || {
+            self.access_token()
+                .map_err(|error| anyhow::anyhow!(error.message.to_string()))
+        };
+        let sent = send_mail(
             self.environment,
-            &api_key,
+            None,
+            token,
             OutboundEmail {
                 from: args.from,
                 to: args.to,
@@ -2606,7 +2616,7 @@ impl SmbMcpServer {
             },
         )
         .await
-        .map_err(to_error_data)?;
+        .map_err(|error| invalid_request(error.to_string()))?;
 
         json_result(&sent)
     }
