@@ -250,7 +250,7 @@ Each deploy writes the app's variables to `~/.smbcloud/env/<pm2_app>.env` (mode 
 - **systemd:** a drop-in points the unit at the same file.
 - `NODE_ENV`, `PORT` and `HOSTNAME` are ignored. The ecosystem file sets them.
 - An app that does not stay up fails the deploy, and the previous variables come back. The new build stays in place.
-- `ecosystem.config.cjs` must be plain data that starts the app with node. A function in it, or `script: "npm"`, stops the deploy with a message.
+- `ecosystem.config.cjs` must be plain data that starts the app with node. A function in it, or `script: "npm"`, stops the deploy with a message. The deploy rewrites the file, so comments in it are lost.
 
 The CLI creates `ecosystem.config.cjs` on the first deploy when there is none. It holds how the app starts:
 

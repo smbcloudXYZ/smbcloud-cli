@@ -145,8 +145,9 @@ fs.rmSync(file + '.smbcloud.bak', { force: true });
 fs.chmodSync(file, 384);
 fs.copyFileSync(file, file + '.smbcloud.bak');
 fs.writeFileSync(keysFile + '.previous', JSON.stringify(previous) + '\n');
-fs.writeFileSync(file, 'module.exports = ' + JSON.stringify(cfg, null, 2) + ';\n');
 fs.writeFileSync(keysFile, JSON.stringify(keys) + '\n');
+fs.writeFileSync(file + '.new', 'module.exports = ' + JSON.stringify(cfg, null, 2) + ';\n', { mode: 384 });
+fs.renameSync(file + '.new', file);
 "#;
 
 /// Shell that delivers the app's env vars: the private env file, then whatever
@@ -306,7 +307,7 @@ pub(super) fn restart_stanza(process_manager: Option<&str>, port: u16) -> Result
     # The dump holds each app's environment, and pm2 creates it readable by all.
     save_processes() {{
         pm2 save
-        for dump in "$HOME/.pm2/dump.pm2" "$HOME/.pm2/dump.pm2.bak"; do
+        for dump in "${{PM2_HOME:-$HOME/.pm2}}/dump.pm2" "${{PM2_HOME:-$HOME/.pm2}}/dump.pm2.bak"; do
             [ ! -f "$dump" ] || chmod 600 "$dump"
         done
     }}
