@@ -203,7 +203,17 @@ trap '[ $? -eq 0 ] || restore_variables' EXIT
 {js}SMB_ENV_EOF
     SMB_ECOSYSTEM_CHANGED=1
 fi
-"#,
+{unset}"#,
+        // pm2 hands this shell's environment to the app, where a name the login's
+        // profile exports would win over the file.
+        unset = if keys.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "unset {}\n",
+                keys.iter().copied().collect::<Vec<_>>().join(" ")
+            )
+        },
         keys = serde_json::to_string(&keys)?,
         js = ECOSYSTEM_ENV_FILE_JS.trim_start_matches('\n'),
     ))
@@ -1502,6 +1512,30 @@ mod tests {
         host.deliver_ok(&vars(&[("PORT", json!("1")), ("K", json!("v"))]));
         assert_eq!(host.seen_by_the_app("PORT"), "3026");
         assert_eq!(host.seen_by_the_app("K"), "v");
+    }
+
+    /// pm2 passes the deploy shell's environment on to the app.
+    #[test]
+    fn a_name_the_login_profile_exports_does_not_win() {
+        if !have_bash_and_node() {
+            return;
+        }
+        let host = Host::new(HAND_FILE);
+        let env = vars(&[("SECRET", json!("ours"))]);
+        let delivery = env_delivery_snippet(None, "web", Some(&env)).unwrap();
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(format!(
+                "set -e\nPM2_APP=web\n{delivery}\nnode \"--env-file=$SMB_ENV_FILE\" \
+                 -p 'process.env.SECRET + process.env.KEPT'"
+            ))
+            .current_dir(host.app())
+            .env("HOME", host.home.path())
+            .env("SECRET", "from the profile")
+            .env("KEPT", " kept")
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ours kept");
     }
 
     #[test]
