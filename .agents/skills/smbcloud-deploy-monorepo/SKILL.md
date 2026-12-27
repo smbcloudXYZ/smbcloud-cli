@@ -625,13 +625,11 @@ The remote app directory still contains broken `pnpm` symlinks from `.next/stand
 
 ### PM2 not picking up new environment variables
 
-Current CLI parity is delete + fresh start. Check these in order:
+Variables set in the console reach the app on its next deploy. Check these in order:
 
-1. the server's `ecosystem.config.cjs` (or legacy `.js`) was edited, not just the repo copy
-2. the deploy script is actually starting from `ecosystem.config.cjs` — if only a `.js` file exists and `"type": "module"` is set in `package.json`, PM2 will fail; rename to `.cjs`
-3. `pm2 save` ran after the fresh start
-
-If you are changing env manually outside the deploy flow, `pm2 restart <app> --update-env && pm2 save` is still a valid operator command.
+1. the app was deployed after the change
+2. `pm2 describe <app>` shows `--env-file=` with the path of `~/.smbcloud/env/<app>.env`, in the interpreter args or the script args
+3. the variable is not also set by hand in the host's `ecosystem.config.cjs` under a different app entry, and the app was started from that file, not with `pm2 restart` on an old process
 
 ## Validation
 
@@ -669,5 +667,5 @@ If you are changing env manually outside the deploy flow, `pm2 restart <app> --u
 - mixing up `path` (remote destination) and `source` (local directory) — they serve different purposes
 - treating the root workspace id as the deployable app id
 - forgetting to add `frontend_app_id` on `[[projects]]` entries once the API exposes it
-- using `pm2 restart` without `--update-env` after changing ecosystem file variables in older restart-in-place workflows
+- editing variables in a file on the host instead of the console
 - assuming the CLI generates Nginx configs — it does not; Nginx is always configured manually on the server

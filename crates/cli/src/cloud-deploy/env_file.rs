@@ -1,5 +1,6 @@
-//! Delivers an app's console environment variables to a service that reads an
-//! env file, as opposed to the PM2 ecosystem file Next.js apps use.
+//! Delivers an app's environment variables to its server as a private env file.
+//! systemd reads it through `EnvironmentFile=` and a PM2 app through Node's
+//! `--env-file`.
 
 use {
     super::{process_deploy::deploy_config_error_message, process_deploy_artifact::env_token},
@@ -30,6 +31,35 @@ pub(super) const RESERVED: [&str; 3] = ["NODE_ENV", "PORT", "HOSTNAME"];
 /// quote inside that form that the other reads the same way, so such values are
 /// refused. Errors name the key and never the value.
 fn render(env: &HashMap<String, serde_json::Value>) -> Result<String> {
+    render_with(env, "a single quote or a line break", |value| {
+        (!value.contains(['\'', '\n', '\r', '\0'])).then(|| format!("'{value}'"))
+    })
+}
+
+/// Renders lines for Node's `--env-file`. It reads single quotes and backticks
+/// literally, line breaks included, and expands only `\n` in double quotes, so
+/// most values fit one of the three.
+fn render_for_node(env: &HashMap<String, serde_json::Value>) -> Result<String> {
+    render_with(
+        env,
+        "a carriage return, or a mix of quotes that no env file line can hold",
+        |value| {
+            if value.contains(['\r', '\0']) {
+                return None;
+            }
+            let quote = ['\'', '`', '"'].into_iter().find(|quote| {
+                !value.contains(*quote) && (*quote != '"' || !value.contains("\\n"))
+            })?;
+            Some(format!("{quote}{value}{quote}"))
+        },
+    )
+}
+
+fn render_with(
+    env: &HashMap<String, serde_json::Value>,
+    refused: &str,
+    quote: impl Fn(&str) -> Option<String>,
+) -> Result<String> {
     let sorted: BTreeMap<&String, &serde_json::Value> = env.iter().collect();
     let mut content = String::new();
     for (key, value) in sorted {
@@ -50,13 +80,12 @@ fn render(env: &HashMap<String, serde_json::Value>) -> Result<String> {
             serde_json::Value::Null => String::new(),
             other => other.to_string(),
         };
-        if value.contains(['\'', '\n', '\r', '\0']) {
-            return Err(anyhow!(fail_message(&format!(
-                "The value of {key} contains a single quote or a line break, which an env file \
-                 cannot carry. Change it in the console and deploy again."
-            ))));
-        }
-        content.push_str(&format!("{key}='{value}'\n"));
+        let quoted = quote(&value).ok_or_else(|| {
+            anyhow!(fail_message(&format!(
+                "The value of {key} contains {refused}. Change it in the console and deploy again."
+            )))
+        })?;
+        content.push_str(&format!("{key}={quoted}\n"));
     }
     Ok(content)
 }
@@ -122,6 +151,18 @@ pub(super) fn write_snippet(
     app: &str,
     env: Option<&HashMap<String, serde_json::Value>>,
 ) -> Result<String> {
+    write_content(app, env.map(render).transpose()?)
+}
+
+/// `write_snippet` for an app started with Node's `--env-file`.
+pub(super) fn write_node_snippet(
+    app: &str,
+    env: Option<&HashMap<String, serde_json::Value>>,
+) -> Result<String> {
+    write_content(app, env.map(render_for_node).transpose()?)
+}
+
+fn write_content(app: &str, content: Option<String>) -> Result<String> {
     let valid_app = !app.is_empty()
         && app
             .chars()
@@ -143,10 +184,9 @@ restore_env() {{
 
 "#
     );
-    let Some(env) = env else {
+    let Some(content) = content else {
         return Ok(script);
     };
-    let content = render(env)?;
     let guard = if content.is_empty() {
         r#"[ -f "$SMB_ENV_FILE" ]"#
     } else {
@@ -238,6 +278,47 @@ mod tests {
         let script = write_snippet("api", Some(&map(&[("SECRET", json!("hunter2"))]))).unwrap();
         assert!(!script.contains("hunter2"));
         assert!(!script.contains("SECRET="));
+    }
+
+    #[test]
+    fn node_reads_back_every_value_it_is_given() {
+        let values = [
+            ("PLAIN", "two words # not a comment"),
+            ("PADDED", "  x  "),
+            ("EMPTY", ""),
+            ("DOLLARS", "$HOME ${HOME} $(id) \\n \\"),
+            ("SINGLE", "it's"),
+            ("PEM", "-----BEGIN-----\nabc=\n-----END-----\n"),
+            ("ALL_BUT_DOUBLE", "it's `x`"),
+            ("JSON", r#"{"a":"b"}"#),
+        ];
+        let env: HashMap<String, serde_json::Value> = values
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), json!(value)))
+            .collect();
+        let content = render_for_node(&env).unwrap();
+        for value in ["a\r", "' ` \"", "' ` \\n"] {
+            let message = render_for_node(&map(&[("SECRET", json!(value))]))
+                .unwrap_err()
+                .to_string();
+            assert!(message.contains("SECRET"), "{message}");
+            assert!(!message.contains('`'), "{message}");
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("app.env");
+        std::fs::write(&file, content).unwrap();
+        let Ok(output) = std::process::Command::new("node")
+            .arg(format!("--env-file={}", file.display()))
+            .args(["-p", "JSON.stringify(process.env)"])
+            .output()
+        else {
+            return;
+        };
+        let seen: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        for (key, value) in values {
+            assert_eq!(seen[key], value, "{key}");
+        }
     }
 
     #[cfg(unix)]
