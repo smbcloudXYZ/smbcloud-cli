@@ -2,11 +2,10 @@ use {
     crate::{
         cli::CommandResult,
         client,
-        deploy::known_hosts,
+        deploy::{env_file, known_hosts},
         ui::{fail_message, fail_symbol, succeed_message, succeed_symbol},
     },
     anyhow::{anyhow, Result},
-    base64::{engine::general_purpose::STANDARD as BASE64, Engine as _},
     chrono::Utc,
     smbcloud_auth::me::me,
     smbcloud_model::project::{DeploymentPayload, DeploymentStatus},
@@ -87,89 +86,145 @@ fn prune_dangling_symlinks(root: &std::path::Path) -> std::io::Result<usize> {
     Ok(removed)
 }
 
-/// Node program run on the host to apply the app's env vars to an existing PM2
-/// ecosystem file. It reads the values from `SMB_ENV_B64` (base64 of a JSON
-/// object), so no value is ever interpolated into shell source.
+/// Node program run on the host that points PM2 at the app's env file. It gets
+/// variable names only (`SMB_ENV_KEYS`); the values stay in the file, so they
+/// reach neither the ecosystem file nor `pm2 save`'s dump, which holds every
+/// app's environment in clear text.
 ///
-/// It sets every managed key in `env_production` of the app named
-/// `SMB_PM2_APP` (in `{ apps: [...] }` or a bare array, both of which pm2 loads), removes keys the previous deploy managed that are gone now,
-/// and records the managed key names (never values) in
-/// `.smbcloud-env-keys.json`. Keys nobody told smbCloud about stay untouched.
-/// The first rewrite keeps the original as `ecosystem.config.cjs.smbcloud.bak`,
-/// because the file is re-serialised and comments do not survive.
-const ECOSYSTEM_ENV_MERGE_JS: &str = r#"
+/// It adds `--env-file` to the node command of the app named `SMB_PM2_APP` (in
+/// `{ apps: [...] }` or a bare array, both of which pm2 loads). A variable that
+/// is already in the environment wins over `--env-file`, so the managed names
+/// are removed from the ecosystem file, along with the ones an earlier deploy
+/// put there (`.smbcloud-env-keys.json`). Keys nobody told smbCloud about stay.
+/// The file is re-serialised, so its comments do not survive.
+const ECOSYSTEM_ENV_FILE_JS: &str = r#"
 var fs = require('fs');
 var path = require('path');
 var file = 'ecosystem.config.cjs';
 var keysFile = '.smbcloud-env-keys.json';
 var app = process.env.SMB_PM2_APP;
-var vars = JSON.parse(Buffer.from(process.env.SMB_ENV_B64, 'base64').toString('utf8'));
+var keys = JSON.parse(process.env.SMB_ENV_KEYS);
+var flag = '--env-file=' + process.env.SMB_ENV_FILE;
+function fail(message) { console.error('smbCloud: ' + message); process.exit(1); }
 function plain(v) {
   if (typeof v === 'function' || typeof v === 'symbol') return false;
   if (v && typeof v === 'object') return Object.keys(v).every(function (k) { return plain(v[k]); });
   return true;
 }
-var cfg = require(path.resolve(file));
-if (!plain(cfg)) {
-  console.error('smbCloud: ' + file + ' contains functions, so env vars cannot be merged into it safely. Edit it by hand or remove the functions.');
-  process.exit(1);
+function withFlag(value) {
+  if (Array.isArray(value)) {
+    var list = value.filter(function (a) { return a !== flag; });
+    return keys.length ? [flag].concat(list) : list;
+  }
+  var text = String(value || '');
+  if (text === flag || text.indexOf(flag + ' ') === 0) text = text.slice(flag.length).trim();
+  return keys.length ? (text ? flag + ' ' + text : flag) : text;
 }
+function update(names) {
+  var name = names.filter(function (n) { return entry[n] !== undefined; })[0] || names[0];
+  var value = withFlag(entry[name]);
+  if (value.length) entry[name] = value; else delete entry[name];
+}
+var cfg = require(path.resolve(file));
+if (!plain(cfg)) fail(file + ' contains functions, so env vars cannot be merged into it safely. Edit it by hand or remove the functions.');
 var apps = Array.isArray(cfg) ? cfg : (cfg.apps || []);
 var entry = apps.filter(function (a) { return a.name === app; })[0];
-if (!entry) {
-  console.error('smbCloud: no app named ' + app + ' in ' + file + '.');
-  process.exit(1);
-}
-entry.env_production = entry.env_production || {};
+if (!entry) fail('no app named ' + app + ' in ' + file + '.');
+var script = String(entry.script || '');
+var interpreter = entry.interpreter || entry.exec_interpreter;
+var runsNode = /^node(\.exe)?$/.test(path.basename(script)) && (!interpreter || interpreter === 'none');
+var runsScript = interpreter ? /^node(@.*)?$/.test(path.basename(interpreter)) : /\.[cm]?js$/.test(script);
+if (runsNode) update(['args']);
+else if (runsScript) update(['node_args', 'interpreter_args', 'interpreterArgs']);
+else if (keys.length) fail(app + ' is not started with node in ' + file + ', so it cannot read its env vars. Set script to "server.js".');
 var previous = [];
-try { previous = JSON.parse(fs.readFileSync(keysFile, 'utf8')); } catch (e) {}
-previous.forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(vars, k)) delete entry.env_production[k]; });
-Object.keys(vars).forEach(function (k) { entry.env_production[k] = vars[k]; });
-if (!fs.existsSync(file + '.smbcloud.bak')) fs.copyFileSync(file, file + '.smbcloud.bak');
+try { previous = JSON.parse(fs.readFileSync(keysFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+previous.forEach(function (k) { if (entry.env_production) delete entry.env_production[k]; });
+keys.forEach(function (k) { [entry.env, entry.env_production].forEach(function (e) { if (e) delete e[k]; }); });
+fs.rmSync(file + '.smbcloud.bak', { force: true });
+fs.chmodSync(file, 384);
+fs.copyFileSync(file, file + '.smbcloud.bak');
+fs.writeFileSync(keysFile + '.previous', JSON.stringify(previous) + '\n');
 fs.writeFileSync(file, 'module.exports = ' + JSON.stringify(cfg, null, 2) + ';\n');
-fs.writeFileSync(keysFile, JSON.stringify(Object.keys(vars).sort()) + '\n');
+fs.writeFileSync(keysFile, JSON.stringify(keys) + '\n');
 "#;
 
-/// Shell that applies `pm2_env` to the host's ecosystem file on every deploy.
+/// Shell that delivers the app's env vars: the private env file, then whatever
+/// makes the supervisor read it. When a later step of the script fails, the
+/// previous variables come back. Needs `PM2_APP` set.
 ///
-/// Returns an empty string when the server sent no env map at all (`None`),
-/// so a failed lookup never strips keys. An empty map is authoritative: the
-/// merge still runs when a previous deploy recorded managed keys, to remove
-/// them. Needs `PM2_APP` set in the surrounding script.
-pub(super) fn ecosystem_env_merge_snippet(
-    pm2_env: Option<&HashMap<String, serde_json::Value>>,
-) -> String {
-    let Some(pm2_env) = pm2_env else {
-        return String::new();
-    };
-    // The deploy sets these itself; the API rejects them, and a stale local
-    // config must not override the port the restart stanza passes.
-    let vars: std::collections::BTreeMap<&str, String> = pm2_env
-        .iter()
-        .filter(|(k, _)| !matches!(k.as_str(), "NODE_ENV" | "PORT" | "HOSTNAME"))
-        .map(|(k, v)| {
-            let value = match v {
-                serde_json::Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            (k.as_str(), value)
-        })
-        .collect();
-    let blob = BASE64.encode(serde_json::to_string(&vars).unwrap_or_else(|_| "{}".to_string()));
-    let guard = if vars.is_empty() {
-        r#"[ -f ecosystem.config.cjs ] && [ -f .smbcloud-env-keys.json ]"#
-    } else {
-        r#"[ -f ecosystem.config.cjs ]"#
-    };
-    format!(
-        r#"# Apply smbCloud env vars to the ecosystem file on every deploy.
-    if {guard}; then
-        SMB_PM2_APP="$PM2_APP" SMB_ENV_B64='{blob}' node --input-type=commonjs - << 'SMB_ENV_EOF'
-{js}SMB_ENV_EOF
-    fi
+/// `None` means the server sent no env map, so a failed lookup changes nothing.
+/// An empty map is authoritative and removes what an earlier deploy set.
+fn env_delivery_snippet(
+    process_manager: Option<&str>,
+    pm2_app: &str,
+    env: Option<&HashMap<String, serde_json::Value>>,
+) -> Result<String> {
+    if uses_systemd(process_manager)? {
+        return Ok(format!(
+            r#"{write}UNIT="$PM2_APP.service"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+{drop_in}trap '[ $? -eq 0 ] || restore_env' EXIT
 "#,
-        js = ECOSYSTEM_ENV_MERGE_JS.trim_start_matches('\n'),
-    )
+            write = env_file::write_snippet(pm2_app, env)?,
+            drop_in = env_file::systemd_drop_in_snippet(pm2_app),
+        ));
+    }
+
+    let write = env_file::write_node_snippet(pm2_app, env)?;
+    let restore = r#"SMB_ECOSYSTEM_CHANGED=
+restore_variables() {
+    restore_env
+    if [ -n "$SMB_ECOSYSTEM_CHANGED" ]; then
+        mv -f ecosystem.config.cjs.smbcloud.bak ecosystem.config.cjs
+        mv -f .smbcloud-env-keys.json.previous .smbcloud-env-keys.json
+        SMB_ECOSYSTEM_CHANGED=
+    fi
+}
+trap '[ $? -eq 0 ] || restore_variables' EXIT
+[ ! -f ecosystem.config.cjs ] || chmod 600 ecosystem.config.cjs
+"#;
+    let Some(env) = env else {
+        return Ok(format!("{write}{restore}"));
+    };
+    let keys: std::collections::BTreeSet<&str> = env
+        .keys()
+        .map(String::as_str)
+        .filter(|key| !env_file::RESERVED.contains(key))
+        .collect();
+    let guard = if keys.is_empty() {
+        "[ -f ecosystem.config.cjs ] && [ -f .smbcloud-env-keys.json ]"
+    } else {
+        "[ -f ecosystem.config.cjs ]"
+    };
+    Ok(format!(
+        r#"{write}{restore}if {guard}; then
+    SMB_PM2_APP="$PM2_APP" SMB_ENV_FILE="$SMB_ENV_FILE" SMB_ENV_KEYS='{keys}' node --input-type=commonjs - << 'SMB_ENV_EOF'
+{js}SMB_ENV_EOF
+    SMB_ECOSYSTEM_CHANGED=1
+fi
+"#,
+        keys = serde_json::to_string(&keys)?,
+        js = ECOSYSTEM_ENV_FILE_JS.trim_start_matches('\n'),
+    ))
+}
+
+/// Which supervisor `process_manager` names (matched case-insensitively).
+///
+/// Any other value is a hard error rather than a silent fall back to pm2: on an
+/// app already migrated to systemd, a typo like `system` would otherwise start
+/// a second pm2 process that collides with the systemd-owned port — the exact
+/// double-supervisor outage this option exists to prevent.
+fn uses_systemd(process_manager: Option<&str>) -> Result<bool> {
+    match process_manager.map(str::trim) {
+        None | Some("") => Ok(false),
+        Some(m) if m.eq_ignore_ascii_case("pm2") => Ok(false),
+        Some(m) if m.eq_ignore_ascii_case("systemd") => Ok(true),
+        Some(other) => Err(anyhow!(fail_message(&format!(
+            "Unknown process_manager '{other}' in .smb/config.toml. \
+             Expected \"pm2\" (default) or \"systemd\"."
+        )))),
+    }
 }
 
 /// Build the shell snippet that (re)starts the app after the standalone bundle
@@ -186,27 +241,10 @@ pub(super) fn ecosystem_env_merge_snippet(
 ///   and `systemctl --user` (with `XDG_RUNTIME_DIR` set) drives that user's own
 ///   manager. Fails loudly if the unit does not exist.
 ///
-/// Any other value is a hard error rather than a silent fall back to pm2: on an
-/// app already migrated to systemd, a typo like `system` would otherwise start
-/// a second pm2 process that collides with the systemd-owned port — the exact
-/// double-supervisor outage this option exists to prevent.
-///
 /// The returned snippet references the shell var `$PM2_APP` (set earlier in the
 /// deploy script). `port` is only used by the pm2 path.
 pub(super) fn restart_stanza(process_manager: Option<&str>, port: u16) -> Result<String> {
-    let use_systemd = match process_manager.map(str::trim) {
-        None | Some("") => false,
-        Some(m) if m.eq_ignore_ascii_case("pm2") => false,
-        Some(m) if m.eq_ignore_ascii_case("systemd") => true,
-        Some(other) => {
-            return Err(anyhow!(fail_message(&format!(
-                "Unknown process_manager '{other}' in .smb/config.toml. \
-                 Expected \"pm2\" (default) or \"systemd\"."
-            ))))
-        }
-    };
-
-    Ok(if use_systemd {
+    Ok(if uses_systemd(process_manager)? {
         r#"    echo "Restarting $PM2_APP via systemd --user…"
     export XDG_RUNTIME_DIR="/run/user/$(id -u)"
     UNIT="$PM2_APP.service"
@@ -229,20 +267,54 @@ pub(super) fn restart_stanza(process_manager: Option<&str>, port: u16) -> Result
         .to_string()
     } else {
         format!(
-            r#"    echo "Starting $PM2_APP with pm2..."
-    if pm2 describe "$PM2_APP" > /dev/null 2>&1; then
-        pm2 delete "$PM2_APP"
-    fi
+            r#"    start_fresh() {{
+        if pm2 describe "$PM2_APP" > /dev/null 2>&1; then
+            pm2 delete "$PM2_APP"
+        fi
+        if [ -f ecosystem.config.cjs ]; then
+            pm2 start ecosystem.config.cjs --only "$PM2_APP" --env production
+        elif [ -f ecosystem.config.js ]; then
+            pm2 start ecosystem.config.js --only "$PM2_APP" --env production
+        else
+            NODE_ENV=production PORT={port} HOSTNAME=127.0.0.1 pm2 start node --name "$PM2_APP" -- server.js
+        fi
+    }}
+    # The same process has to survive three seconds. pm2 reports a crash loop as
+    # online between crashes, so its status alone says nothing.
+    stays_up() {{
+        for attempt in 1 2 3 4; do
+            pid_before=$(pm2 pid "$PM2_APP" | tail -n 1)
+            sleep 3
+            pid_after=$(pm2 pid "$PM2_APP" | tail -n 1)
+            case "$pid_before" in
+                ''|0) ;;
+                "$pid_after") return 0 ;;
+            esac
+        done
+        return 1
+    }}
+    # The dump holds each app's environment, and pm2 creates it readable by all.
+    save_processes() {{
+        pm2 save
+        for dump in "$HOME/.pm2/dump.pm2" "$HOME/.pm2/dump.pm2.bak"; do
+            [ ! -f "$dump" ] || chmod 600 "$dump"
+        done
+    }}
 
-    if [ -f ecosystem.config.cjs ]; then
-        pm2 start ecosystem.config.cjs --only "$PM2_APP" --env production
-    elif [ -f ecosystem.config.js ]; then
-        pm2 start ecosystem.config.js --only "$PM2_APP" --env production
-    else
-        NODE_ENV=production PORT={port} HOSTNAME=127.0.0.1 pm2 start node --name "$PM2_APP" -- server.js
+    echo "Starting $PM2_APP with pm2..."
+    if ! start_fresh || ! stays_up; then
+        echo "Error: $PM2_APP did not stay up. Its last log lines:" >&2
+        pm2 logs "$PM2_APP" --lines 20 --nostream >&2 || true
+        restore_variables
+        start_fresh || true
+        save_processes
+        echo "The previous environment variables are back. The new build stays in place." >&2
+        exit 1
     fi
-
-    pm2 save
+    save_processes
+    if [ -n "$SMB_ECOSYSTEM_CHANGED" ]; then
+        rm -f ecosystem.config.cjs.smbcloud.bak .smbcloud-env-keys.json.previous
+    fi
     echo "Done."
 "#
         )
@@ -281,6 +353,13 @@ pub async fn process_deploy_nextjs_ssr(env: Environment, config: Config) -> Resu
             "pm2_app not set in .smb/config.toml (e.g. pm2_app = \"my-app\")"
         ))
     })?;
+
+    // Built before anything is uploaded, so an unusable value stops the deploy early.
+    let env_delivery = env_delivery_snippet(
+        config.project.process_manager.as_deref(),
+        pm2_app,
+        config.project.pm2_env.as_ref(),
+    )?;
 
     let access_token = crate::token::get_smb_token::get_smb_token(env)?;
     let user = me(env, client(), &access_token).await?;
@@ -659,52 +738,25 @@ pub async fn process_deploy_nextjs_ssr(env: Environment, config: Config) -> Resu
     let port = config.project.port.unwrap_or(3000);
     let runtime_subdir_for_shell = runtime_subdir.clone().unwrap_or_default();
 
-    // Build the ecosystem.config.cjs content from server-side pm2_env, if available.
-    // Injected into the deploy script and written only when no config file exists yet.
-    let ecosystem_config_content = {
-        let mut env_entries = format!(
-            r#"        NODE_ENV: "production",
-        PORT: {port},
-        HOSTNAME: "127.0.0.1",
-"#
-        );
-        if let Some(pm2_env) = &config.project.pm2_env {
-            for (key, value) in pm2_env {
-                // Skip keys already emitted above
-                if key == "NODE_ENV" || key == "PORT" || key == "HOSTNAME" {
-                    continue;
-                }
-                let val_str = match value {
-                    serde_json::Value::String(s) => {
-                        let escaped = s
-                            .replace('\\', "\\\\")
-                            .replace('"', "\\\"")
-                            .replace('\n', "\\n")
-                            .replace('\r', "\\r");
-                        format!(r#""{escaped}""#)
-                    }
-                    other => other.to_string(),
-                };
-                env_entries.push_str(&format!("        {key}: {val_str},\n"));
-            }
-        }
-        format!(
-            r#"module.exports = {{
+    // Written only when the host has no config file yet. The app's env vars are
+    // not in it: `env_delivery` below adds the path of their file.
+    let ecosystem_config_content = format!(
+        r#"module.exports = {{
   apps: [
     {{
       name: "{pm2_app}",
       script: "server.js",
       cwd: "",  // filled at runtime via $APP_PATH
       env_production: {{
-{env_entries}      }},
+        NODE_ENV: "production",
+        PORT: {port},
+        HOSTNAME: "127.0.0.1",
+      }},
     }},
   ],
 }};
 "#
-        )
-    };
-
-    let env_merge = ecosystem_env_merge_snippet(config.project.pm2_env.as_ref());
+    );
 
     // Runtime supervisor: pm2 (default) or a git-owned systemd --user service.
     let restart_stanza = restart_stanza(config.project.process_manager.as_deref(), port)?;
@@ -748,7 +800,7 @@ ECOSYSTEM_EOF
         " "$APP_PATH" 2>/dev/null || true
     fi
 
-    {env_merge}
+    {env_delivery}
     # The monorepo root package.json may declare "type": "module", which
     # Next.js copies into .next/standalone/. Standalone server.js and our
     # shims use require() (CJS). Strip the field so Node treats .js as CJS.
@@ -848,7 +900,7 @@ EOF
         runtime_subdir = runtime_subdir_for_shell,
         restart = restart_stanza,
         ecosystem_config = ecosystem_config_content,
-        env_merge = env_merge,
+        env_delivery = env_delivery,
     );
 
     let mut restart_spinner = Spinner::new(
@@ -995,7 +1047,7 @@ pub(super) async fn mark_failed(
 #[cfg(all(test, unix))]
 mod tests {
     use {
-        super::{ecosystem_env_merge_snippet, prune_dangling_symlinks, restart_stanza},
+        super::{env_delivery_snippet, prune_dangling_symlinks, restart_stanza},
         serde_json::{json, Value},
         std::{collections::HashMap, os::unix::fs::symlink, path::Path, process::Command},
         tempfile::tempdir,
@@ -1123,10 +1175,10 @@ mod tests {
         assert_eq!(s, restart_stanza(Some("SystemD"), 3025).unwrap());
     }
 
-    // ── Ecosystem env merge ──────────────────────────────────────────────────
+    // ── Env var delivery ─────────────────────────────────────────────────────
     //
     // These run the generated shell under real bash and node, since the point
-    // is what lands in the file on the host.
+    // is what lands on the host and what the app then sees.
 
     const HAND_FILE: &str = r#"module.exports = {
   apps: [
@@ -1154,240 +1206,322 @@ mod tests {
             .collect()
     }
 
-    /// Runs the snippet in `dir` the way the deploy does, with PM2_APP set.
-    fn run_merge(dir: &Path, env: Option<&HashMap<String, Value>>) -> std::process::Output {
-        let script = format!(
-            "set -e\nPM2_APP=\"web\"\n{}",
-            ecosystem_env_merge_snippet(env)
-        );
-        Command::new("bash")
-            .arg("-c")
-            .arg(script)
-            .current_dir(dir)
-            .output()
-            .unwrap()
+    /// A home with an app folder in it, and the script of one deploy run there.
+    struct Host {
+        home: tempfile::TempDir,
     }
 
-    /// The env_production of an app, as the host's pm2 would load it.
-    fn env_of(dir: &Path, app: &str) -> Value {
-        let out = Command::new("node")
-            .arg("-e")
-            .arg(format!(
-                "var c=require('./ecosystem.config.cjs');\
-                 console.log(JSON.stringify(c.apps.find(a=>a.name==='{app}').env_production))"
-            ))
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        serde_json::from_slice(&out.stdout).unwrap()
+    impl Host {
+        fn new(ecosystem: &str) -> Self {
+            let host = Self {
+                home: tempdir().unwrap(),
+            };
+            std::fs::create_dir(host.app()).unwrap();
+            std::fs::write(host.config(), ecosystem).unwrap();
+            host
+        }
+
+        fn app(&self) -> std::path::PathBuf {
+            self.home.path().join("app")
+        }
+
+        fn config(&self) -> std::path::PathBuf {
+            self.app().join("ecosystem.config.cjs")
+        }
+
+        fn env_file(&self) -> std::path::PathBuf {
+            self.home.path().join(".smbcloud/env/web.env")
+        }
+
+        fn deliver(
+            &self,
+            env: Option<&HashMap<String, Value>>,
+            rest: &str,
+        ) -> std::process::Output {
+            let delivery = env_delivery_snippet(None, "web", env).unwrap();
+            Command::new("bash")
+                .arg("-c")
+                .arg(format!("set -e\nPM2_APP=\"web\"\n{delivery}\n{rest}"))
+                .current_dir(self.app())
+                .env("HOME", self.home.path())
+                .output()
+                .unwrap()
+        }
+
+        fn deliver_ok(&self, env: &HashMap<String, Value>) {
+            let out = self.deliver(Some(env), "");
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+
+        /// The app's entry, as the host's pm2 would load it.
+        fn entry(&self, app: &str) -> Value {
+            let out = Command::new("node")
+                .arg("-e")
+                .arg(format!(
+                    "var c=require('./ecosystem.config.cjs');\
+                     console.log(JSON.stringify((c.apps||c).find(a=>a.name==='{app}')))"
+                ))
+                .current_dir(self.app())
+                .output()
+                .unwrap();
+            serde_json::from_slice(&out.stdout)
+                .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)))
+        }
+
+        /// What the app sees when started with the flags pm2 would pass.
+        fn seen_by_the_app(&self, name: &str) -> Value {
+            let entry = self.entry("web");
+            let flags = ["node_args", "interpreter_args", "args"]
+                .iter()
+                .filter_map(|field| match entry.get(*field) {
+                    Some(Value::Array(list)) => Some(
+                        list.iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>(),
+                    ),
+                    Some(Value::String(text)) => {
+                        Some(text.split(' ').map(str::to_owned).collect::<Vec<_>>())
+                    }
+                    _ => None,
+                })
+                .flatten()
+                .filter(|flag| flag.starts_with("--env-file="));
+            let mut command = Command::new("node");
+            command
+                .args(flags)
+                .args(["-p", &format!("JSON.stringify(process.env.{name} ?? null)")]);
+            for block in ["env", "env_production"] {
+                if let Some(Value::Object(block)) = entry.get(block) {
+                    for (key, value) in block {
+                        command.env(key, value.as_str().map_or(value.to_string(), str::to_owned));
+                    }
+                }
+            }
+            let out = command.output().unwrap();
+            serde_json::from_slice(&out.stdout)
+                .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)))
+        }
     }
 
-    /// Like `env_of`, for a file that exports a bare array of apps.
-    fn env_of_array(dir: &Path, app: &str) -> Value {
-        let out = Command::new("node")
-            .arg("-e")
-            .arg(format!(
-                "var c=require('./ecosystem.config.cjs');\
-                 console.log(JSON.stringify(c.find(a=>a.name==='{app}').env_production))"
-            ))
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        serde_json::from_slice(&out.stdout).unwrap()
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
     }
 
     #[test]
-    fn env_merge_sets_keys_and_keeps_hand_maintained_ones() {
+    fn values_reach_the_app_and_never_the_ecosystem_file() {
         if !have_bash_and_node() {
             return;
         }
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
+        let host = Host::new(HAND_FILE);
+        let pem = "-----BEGIN-----\nabc\n-----END-----";
+        host.deliver_ok(&vars(&[
+            ("SECRET", json!("hunter2 $HOME `id`")),
+            ("N", json!(5)),
+            ("PEM", json!(pem)),
+        ]));
 
-        let env = vars(&[("STRIPE_WEBHOOK_SECRET", json!("whsec_1")), ("N", json!(5))]);
-        let out = run_merge(dir.path(), Some(&env));
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-
-        let web = env_of(dir.path(), "web");
-        assert_eq!(web["STRIPE_WEBHOOK_SECRET"], "whsec_1");
-        assert_eq!(web["N"], "5");
-        assert_eq!(web["HAND_KEPT"], "mine");
-        assert_eq!(web["PORT"], 3026);
-        assert_eq!(env_of(dir.path(), "other"), json!({"UNTOUCHED": "1"}));
-
-        let sidecar = std::fs::read_to_string(dir.path().join(".smbcloud-env-keys.json")).unwrap();
+        assert_eq!(host.seen_by_the_app("SECRET"), "hunter2 $HOME `id`");
+        assert_eq!(host.seen_by_the_app("N"), "5");
+        assert_eq!(host.seen_by_the_app("PEM"), pem);
+        assert_eq!(host.seen_by_the_app("HAND_KEPT"), "mine");
         assert_eq!(
-            serde_json::from_str::<Value>(&sidecar).unwrap(),
-            json!(["N", "STRIPE_WEBHOOK_SECRET"])
+            host.entry("other")["env_production"],
+            json!({"UNTOUCHED": "1"})
         );
-        assert!(!sidecar.contains("whsec_1"), "the sidecar holds names only");
-        assert!(dir
-            .path()
-            .join("ecosystem.config.cjs.smbcloud.bak")
-            .exists());
+        for entry in std::fs::read_dir(host.app()).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            assert!(!text.contains("hunter2"));
+        }
+        #[cfg(unix)]
+        for path in [host.config(), host.env_file()] {
+            assert_eq!(mode(&path), 0o600, "{}", path.display());
+        }
     }
 
+    /// An earlier version wrote the values into the ecosystem file. They have to
+    /// leave it, or they would win over the env file.
     #[test]
-    fn env_merge_removes_keys_deleted_since_last_deploy_but_not_hand_kept_ones() {
+    fn values_an_earlier_deploy_left_in_the_file_are_replaced() {
         if !have_bash_and_node() {
             return;
         }
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
-
-        let first = vars(&[("A", json!("1")), ("B", json!("2"))]);
-        assert!(run_merge(dir.path(), Some(&first)).status.success());
-        let second = vars(&[("A", json!("1"))]);
-        assert!(run_merge(dir.path(), Some(&second)).status.success());
-
-        let web = env_of(dir.path(), "web");
-        assert_eq!(web["A"], "1");
-        assert!(web.get("B").is_none(), "B was managed and is now deleted");
-        assert_eq!(web["HAND_KEPT"], "mine");
-        assert_eq!(web["OLD"], "x");
-
-        // Deleting the last key still cleans up, via the empty-map path.
-        let empty = vars(&[]);
-        assert!(run_merge(dir.path(), Some(&empty)).status.success());
-        assert!(env_of(dir.path(), "web").get("A").is_none());
-        assert_eq!(env_of(dir.path(), "web")["HAND_KEPT"], "mine");
-    }
-
-    #[test]
-    fn env_merge_is_a_no_op_without_a_map_or_a_previous_sidecar() {
-        assert_eq!(ecosystem_env_merge_snippet(None), "");
-
-        if !have_bash_and_node() {
-            return;
-        }
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
-        assert!(run_merge(dir.path(), Some(&vars(&[]))).status.success());
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("ecosystem.config.cjs")).unwrap(),
-            HAND_FILE
-        );
-        assert!(!dir.path().join(".smbcloud-env-keys.json").exists());
-    }
-
-    #[test]
-    fn env_merge_carries_quotes_newlines_and_dollars_verbatim() {
-        if !have_bash_and_node() {
-            return;
-        }
-        let nasty = "a'b\"c\nline2 $HOME `id` $(whoami) \\n end";
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
-
-        let env = vars(&[
-            ("NASTY", json!(nasty)),
-            ("PEM", json!("-----BEGIN-----\nabc\n-----END-----")),
-        ]);
-        let out = run_merge(dir.path(), Some(&env));
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-
-        let web = env_of(dir.path(), "web");
-        assert_eq!(web["NASTY"], nasty);
-        assert_eq!(web["PEM"], "-----BEGIN-----\nabc\n-----END-----");
-    }
-
-    #[test]
-    fn env_merge_never_overrides_the_deploy_owned_keys() {
-        if !have_bash_and_node() {
-            return;
-        }
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
-
-        let env = vars(&[
-            ("PORT", json!("1")),
-            ("NODE_ENV", json!("dev")),
-            ("K", json!("v")),
-        ]);
-        assert!(run_merge(dir.path(), Some(&env)).status.success());
-
-        let web = env_of(dir.path(), "web");
-        assert_eq!(web["PORT"], 3026);
-        assert_eq!(web["NODE_ENV"], "production");
-        assert_eq!(web["K"], "v");
-    }
-
-    #[test]
-    fn env_merge_handles_an_array_form_ecosystem_file() {
-        if !have_bash_and_node() {
-            return;
-        }
-        let dir = tempdir().unwrap();
+        let host = Host::new(HAND_FILE);
         std::fs::write(
-            dir.path().join("ecosystem.config.cjs"),
-            "module.exports = [{ name: 'web', script: 'server.js', env_production: { HAND_KEPT: 'mine' } }];\n",
+            host.app().join(".smbcloud-env-keys.json"),
+            r#"["OLD","constructor"]"#,
         )
         .unwrap();
+        host.deliver_ok(&vars(&[("HAND_KEPT", json!("from the console"))]));
+        assert_eq!(host.seen_by_the_app("HAND_KEPT"), "from the console");
+        assert_eq!(host.seen_by_the_app("OLD"), Value::Null);
+        let sidecar = std::fs::read_to_string(host.app().join(".smbcloud-env-keys.json")).unwrap();
+        assert_eq!(sidecar.trim(), r#"["HAND_KEPT"]"#);
+    }
 
-        let out = run_merge(dir.path(), Some(&vars(&[("K", json!("v"))])));
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
+    #[test]
+    fn deleting_the_last_variable_takes_the_flag_away() {
+        if !have_bash_and_node() {
+            return;
+        }
+        let host = Host::new(HAND_FILE);
+        host.deliver_ok(&vars(&[("A", json!("1"))]));
+        host.deliver_ok(&vars(&[("A", json!("2"))]));
+        assert_eq!(
+            host.entry("web")["node_args"]
+                .as_str()
+                .unwrap()
+                .matches("--env-file")
+                .count(),
+            1
         );
-
-        let web = env_of_array(dir.path(), "web");
-        assert_eq!(web["K"], "v");
-        assert_eq!(web["HAND_KEPT"], "mine");
+        assert_eq!(host.seen_by_the_app("A"), "2");
+        host.deliver_ok(&vars(&[]));
+        assert!(host.entry("web").get("node_args").is_none());
+        assert_eq!(host.seen_by_the_app("A"), Value::Null);
+        assert_eq!(host.seen_by_the_app("HAND_KEPT"), "mine");
     }
 
     #[test]
-    fn env_merge_removes_a_managed_key_named_like_an_object_property() {
+    fn no_map_and_an_empty_first_map_leave_the_config_alone() {
         if !have_bash_and_node() {
             return;
         }
-        let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("ecosystem.config.cjs"), HAND_FILE).unwrap();
-
-        let first = vars(&[("constructor", json!("x")), ("toString", json!("y"))]);
-        assert!(run_merge(dir.path(), Some(&first)).status.success());
-        assert_eq!(env_of(dir.path(), "web")["constructor"], "x");
-
-        let second = vars(&[("K", json!("v"))]);
-        assert!(run_merge(dir.path(), Some(&second)).status.success());
-        let web = env_of(dir.path(), "web");
-        assert!(!web.as_object().unwrap().contains_key("constructor"));
-        assert!(!web.as_object().unwrap().contains_key("toString"));
-        assert_eq!(web["K"], "v");
+        let host = Host::new(HAND_FILE);
+        assert!(host.deliver(None, "").status.success());
+        host.deliver_ok(&vars(&[]));
+        assert_eq!(std::fs::read_to_string(host.config()).unwrap(), HAND_FILE);
+        assert!(!host.env_file().exists());
+        assert!(!host.app().join(".smbcloud-env-keys.json").exists());
     }
 
     #[test]
-    fn env_merge_fails_loudly_when_the_app_is_not_in_the_file() {
+    fn a_later_failure_puts_everything_back() {
         if !have_bash_and_node() {
             return;
         }
-        let dir = tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("ecosystem.config.cjs"),
-            "module.exports = { apps: [{ name: 'else' }] };\n",
-        )
-        .unwrap();
-
-        let out = run_merge(dir.path(), Some(&vars(&[("K", json!("v"))])));
+        let host = Host::new(HAND_FILE);
+        host.deliver_ok(&vars(&[("A", json!("1"))]));
+        let before = std::fs::read_to_string(host.config()).unwrap();
+        let out = host.deliver(Some(&vars(&[("B", json!("2"))])), "false");
         assert!(!out.status.success());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("no app named web"));
+        assert_eq!(std::fs::read_to_string(host.config()).unwrap(), before);
+        assert_eq!(host.seen_by_the_app("A"), "1");
+        assert_eq!(host.seen_by_the_app("B"), Value::Null);
+        assert!(
+            std::fs::read_to_string(host.app().join(".smbcloud-env-keys.json"))
+                .unwrap()
+                .contains("\"A\"")
+        );
+    }
+
+    /// pm2 ignores `node_args` when the script is the node binary itself, so
+    /// there the flag goes in front of the other arguments.
+    #[test]
+    fn the_flag_goes_where_pm2_passes_it_to_node() {
+        if !have_bash_and_node() {
+            return;
+        }
+        let shapes = [
+            (r#"script: "/opt/node/bin/node", args: "server.js""#, "args"),
+            (
+                r#"script: "node", interpreter: "none", args: ["server.js"]"#,
+                "args",
+            ),
+            (
+                r#"script: "server.js", node_args: "--max-old-space-size=512""#,
+                "node_args",
+            ),
+            (
+                r#"script: "server.js", interpreter_args: ["--trace-warnings"]"#,
+                "interpreter_args",
+            ),
+            (
+                r#"script: "./dist/server.mjs", interpreter: "/opt/bin/node""#,
+                "node_args",
+            ),
+        ];
+        for (shape, field) in shapes {
+            let host = Host::new(&format!("module.exports = [{{ name: 'web', {shape} }}];\n"));
+            host.deliver_ok(&vars(&[("A", json!("1"))]));
+            let entry = host.entry("web");
+            let first = match &entry[field] {
+                Value::Array(list) => list[0].clone(),
+                Value::String(text) => json!(text.split(' ').next().unwrap()),
+                other => panic!("{shape}: {other}"),
+            };
+            assert_eq!(
+                first,
+                json!(format!("--env-file={}", host.env_file().display())),
+                "{shape}"
+            );
+            assert_eq!(host.seen_by_the_app("A"), "1", "{shape}");
+        }
+    }
+
+    #[test]
+    fn a_config_it_cannot_use_stops_the_deploy_and_changes_nothing() {
+        if !have_bash_and_node() {
+            return;
+        }
+        for (ecosystem, expected) in [
+            (
+                "module.exports = { apps: [{ name: 'else' }] };\n",
+                "no app named web",
+            ),
+            (
+                "module.exports = [{ name: 'web', script: 'npm', args: 'start' }];\n",
+                "not started with node",
+            ),
+            (
+                "module.exports = [{ name: 'web', script: 'server.js', f: () => 1 }];\n",
+                "contains functions",
+            ),
+        ] {
+            let host = Host::new(ecosystem);
+            let out = host.deliver(Some(&vars(&[("K", json!("v"))])), "");
+            assert!(!out.status.success());
+            let message = String::from_utf8_lossy(&out.stderr).into_owned();
+            assert!(message.contains(expected), "{message}");
+            assert_eq!(std::fs::read_to_string(host.config()).unwrap(), ecosystem);
+        }
+    }
+
+    #[test]
+    fn the_deploy_owned_keys_are_never_delivered() {
+        if !have_bash_and_node() {
+            return;
+        }
+        let host = Host::new(HAND_FILE);
+        host.deliver_ok(&vars(&[("PORT", json!("1")), ("K", json!("v"))]));
+        assert_eq!(host.seen_by_the_app("PORT"), "3026");
+        assert_eq!(host.seen_by_the_app("K"), "v");
+    }
+
+    #[test]
+    fn systemd_gets_a_drop_in_and_no_pm2_config() {
+        let env = vars(&[("SECRET", json!("hunter2"))]);
+        let script = env_delivery_snippet(Some("systemd"), "web", Some(&env)).unwrap();
+        assert!(script.contains("smbcloud-env.conf"));
+        assert!(script.contains("|| restore_env' EXIT"));
+        assert!(!script.contains("ecosystem"));
+        assert!(!script.contains("hunter2"));
+    }
+
+    #[test]
+    fn a_failed_start_brings_the_previous_variables_back_before_it_exits() {
+        let script = restart_stanza(None, 3000).unwrap();
+        let failure = script.split("did not stay up").nth(1).unwrap();
+        let restored = failure.find("restore_variables").unwrap();
+        let started = failure.find("start_fresh").unwrap();
+        let exited = failure.find("exit 1").unwrap();
+        assert!(restored < started && started < exited);
+        assert!(script.contains(r#"chmod 600 "$dump""#));
     }
 }

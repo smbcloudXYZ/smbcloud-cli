@@ -240,50 +240,34 @@ aborts if the unit is missing (so a misconfigured `process_manager` can't
 silently leave the app down).
 
 
-### Environment variables — ecosystem file (standard pattern)
+### Environment variables
 
-The server runs in a **multi-tenant setup**: multiple Next.js apps share one server, each managed as a separate PM2 process. The standard way to manage per-app environment variables is an `ecosystem.config.cjs` file kept **on the server only** (never committed to the app repo).
+Set them in the console. The host is not a place to edit them: a deploy replaces what it manages, and a value typed into a file on the host is in nobody's audit trail.
+
+Each deploy writes the app's variables to `~/.smbcloud/env/<pm2_app>.env` (mode 600) and starts the app with Node's `--env-file` pointing at it. The values are not written to `ecosystem.config.cjs`, and PM2 never holds them. That matters because `pm2 save` writes every process's environment to `~/.pm2/dump.pm2` in clear text.
+
+- **PM2:** the deploy adds `--env-file=<path>` to `node_args`, or to `args` when `script` is the node binary itself (PM2 ignores `node_args` there). It also removes the managed names from the ecosystem file, because a variable that is already set wins over `--env-file`.
+- **systemd:** a drop-in points the unit at the same file.
+- `NODE_ENV`, `PORT` and `HOSTNAME` are ignored. The ecosystem file sets them.
+- An app that does not stay up fails the deploy, and the previous variables come back. The new build stays in place.
+- `ecosystem.config.cjs` must be plain data that starts the app with node. A function in it, or `script: "npm"`, stops the deploy with a message.
+
+The CLI creates `ecosystem.config.cjs` on the first deploy when there is none. It holds how the app starts:
+
+```js
+module.exports = {
+  apps: [{
+    name: "<pm2_app>",
+    script: "server.js",
+    cwd: "/home/git/apps/web/<app>",
+    env_production: { NODE_ENV: "production", PORT: 3026, HOSTNAME: "127.0.0.1" },
+  }],
+}
+```
 
 Use the `.cjs` extension. This is required when the project's `package.json` has `"type": "module"`, because Node treats `.js` files as ESM in that case and `module.exports` syntax will fail.
 
-The flow works like this:
-
-1. On first setup, SSH in, create the ecosystem file, start with it, and save:
-
-   ```sh
-   ssh git@<server>
-   cd /home/git/apps/web/<app>
-
-   cat > ecosystem.config.cjs << 'EOF'
-   module.exports = {
-     apps: [{
-       name: "<pm2_app>",
-       script: "server.js",
-       cwd: "/home/git/apps/web/<app>",
-       env_production: {
-         NODE_ENV:  "production",
-         PORT:      3026,
-         HOSTNAME:  "127.0.0.1",
-         MY_SECRET: "...",
-       }
-     }]
-   }
-   EOF
-
-   pm2 start ecosystem.config.cjs --env production
-   pm2 save
-   ```
-
-2. Every subsequent CLI deploy deletes the PM2 process and starts it fresh. The CLI checks for `ecosystem.config.cjs` first, then `ecosystem.config.js`. If neither exists, it falls back to `node server.js` with inline `NODE_ENV`, `PORT`, and `HOSTNAME`.
-
-3. To change or add env vars, SSH in, edit `ecosystem.config.cjs`, then:
-
-   ```sh
-   pm2 restart <pm2_app> --update-env
-   pm2 save
-   ```
-
-The ecosystem file is the server-side source of truth for each app's runtime config. The CLI preserves both `ecosystem.config.cjs` and `ecosystem.config.js` on the server during rsync and must not delete either.
+A variable someone added to that file by hand keeps working until the console has one with the same name. To move it, set it in the console and deploy. The CLI preserves the file during rsync and must not delete it.
 
 ### Manual PM2 operations (without ecosystem file)
 
@@ -298,11 +282,12 @@ PORT=<port> HOSTNAME=127.0.0.1 pm2 start node --name <pm2_app> -- server.js
 pm2 save
 ```
 
-If you are using an ecosystem file and only changed env vars manually, this is still valid:
+If you are using an ecosystem file, start from it, so the app gets its `--env-file` flag:
 
 ```sh
 cd /home/git/apps/web/<app>
-pm2 restart <pm2_app> --update-env
+pm2 delete <pm2_app>
+pm2 start ecosystem.config.cjs --only <pm2_app> --env production
 pm2 save
 ```
 
