@@ -210,6 +210,18 @@ frontend apps that ship from it. `runner` is one of `node_js`, `static`, `ruby`,
 | `deploy_config_show` | `frontend_app_id` | The app's server-side deploy config. |
 | `deploy_config_update` | `frontend_app_id`, plus any of `runner`, `deployment_method` (`git` or `rsync`), `kind`, `source_path`, `remote_path`, `package_manager`, `pm2_app`, `port`, `output_path`, `build_command`, `install_command`, `binary_name`, `build_target`, `shared_lib_path` | The updated config. Only the fields passed change. |
 
+### Environment variables
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `env_vars_list` | `app_id` | The names of the app's variables and when each last changed. |
+| `env_vars_import` | `app_id`, `path` (absolute path of an env file) | The names that were set. Variables not in the file are kept. `NODE_ENV`, `PORT` and `HOSTNAME` are ignored, because the deploy sets them. |
+| `env_vars_unset` | `app_id`, `key` | The remaining names. **Destructive**: the value cannot be brought back. |
+
+No tool returns a value or takes one. `env_vars_import` reads the file itself, so
+a secret does not have to pass through the chat. Changes take effect on the next
+deploy.
+
 ### Local tools (`project_init`, `deploy`, `migrate`)
 
 These act on a directory on the machine running `smb --mcp`, so each takes an
@@ -517,6 +529,7 @@ These stay in the terminal on purpose:
 - **`login`, `signup`, `logout`, `account forgot`.** They take credentials or
   end the session, and a password should not pass through a chat. Tools that
   need a session tell you to run `smb login`.
+- **`env set`.** It takes a secret value. Use `env_vars_import` with a file.
 - **`control-kit`.** Device automation lives in its own profile
   (`--scope automation`, above).
 

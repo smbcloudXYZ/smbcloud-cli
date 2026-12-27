@@ -1,4 +1,5 @@
 pub mod crud_app_deploy_config;
+pub mod crud_app_env_vars;
 pub mod crud_artifact_deployment;
 pub mod crud_deploy_repo_create;
 pub mod crud_frontend_app_create;

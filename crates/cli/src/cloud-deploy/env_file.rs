@@ -23,7 +23,7 @@ use {
 
 /// Set by the deploy and the service definition, so a stored value must not
 /// override them.
-const RESERVED: [&str; 3] = ["NODE_ENV", "PORT", "HOSTNAME"];
+pub(super) const RESERVED: [&str; 3] = ["NODE_ENV", "PORT", "HOSTNAME"];
 
 /// Renders `KEY='value'` lines, which a POSIX shell and systemd's
 /// `EnvironmentFile=` both read literally. Neither has a way to carry a single

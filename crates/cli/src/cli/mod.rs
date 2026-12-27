@@ -184,18 +184,60 @@ pub enum Commands {
         display_order = 4
     )]
     Migrate {},
-    #[clap(
-        about = "App environment variables set in the console.",
-        display_order = 5
-    )]
+    #[clap(about = "Manage an app's environment variables.", display_order = 5)]
     Env {
         #[command(subcommand)]
         command: EnvCommands,
     },
 }
 
+/// Which app an `smb env` command acts on.
+#[derive(clap::Args)]
+pub struct EnvTarget {
+    /// The app's id. Without it, the app in .smb/config.toml.
+    #[arg(long)]
+    pub app: Option<String>,
+    /// In a monorepo, the [[projects]] entry whose app to use.
+    #[arg(long, conflicts_with = "app")]
+    pub project: Option<String>,
+}
+
 #[derive(Subcommand)]
 pub enum EnvCommands {
+    /// List the names and when each last changed. Never shows a value.
+    List {
+        #[command(flatten)]
+        target: EnvTarget,
+    },
+    /// Set one variable. Asks for the value without showing it.
+    Set {
+        /// The name only. KEY=value is refused, because it stays in the shell history.
+        key: String,
+        /// Read the value from standard input instead of asking. One trailing line break is dropped.
+        #[arg(long)]
+        stdin: bool,
+        #[command(flatten)]
+        target: EnvTarget,
+    },
+    /// Set every variable in an env file. Variables not in the file are kept.
+    Import {
+        /// The file to read, or - for standard input (which needs --yes).
+        file: std::path::PathBuf,
+        /// Do not ask first.
+        #[arg(short, long)]
+        yes: bool,
+        #[command(flatten)]
+        target: EnvTarget,
+    },
+    /// Remove one variable.
+    Unset {
+        key: String,
+        /// Do not ask first.
+        #[arg(short, long)]
+        yes: bool,
+        #[command(flatten)]
+        target: EnvTarget,
+    },
     /// Write the app's variables to an env file (mode 600), as KEY='value' lines a
     /// shell or systemd reads. For deploys that do not run `smb deploy`. Uses
     /// SMB_TOKEN when set. Values are never printed.
