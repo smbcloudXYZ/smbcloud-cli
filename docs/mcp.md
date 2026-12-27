@@ -207,7 +207,7 @@ frontend apps that ship from it. `runner` is one of `node_js`, `static`, `ruby`,
 | `frontend_app_show` | `id` | A single frontend app. |
 | `frontend_app_new` | `project_id`, `name`, `source_path` (optional), `runner` (optional, default `node_js`) | The created frontend app. |
 | `deploy_repo_new` | `project_id`, `repository`, `repo_kind` (`single_app` or `monorepo`), `runner` (optional) | The created repo. A single-app repo embeds the app it creates. |
-| `deploy_config_show` | `frontend_app_id` | The app's server-side deploy config. |
+| `deploy_config_show` | `frontend_app_id` | The app's server-side deploy config. `env_var_names` lists its environment variables; their values are never returned. |
 | `deploy_config_update` | `frontend_app_id`, plus any of `runner`, `deployment_method` (`git` or `rsync`), `kind`, `source_path`, `remote_path`, `package_manager`, `pm2_app`, `port`, `output_path`, `build_command`, `install_command`, `binary_name`, `build_target`, `shared_lib_path` | The updated config. Only the fields passed change. |
 
 ### Local tools (`project_init`, `deploy`, `migrate`)
