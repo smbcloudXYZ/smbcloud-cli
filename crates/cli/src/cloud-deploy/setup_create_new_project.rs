@@ -2,7 +2,7 @@ use {
     crate::{
         ci::{interactive_message, is_ci},
         client,
-        project::deploy_target::ensure_default_frontend_app_for_project,
+        project::deploy_target::ensure_default_app_for_project,
         token::get_smb_token::get_smb_token,
     },
     dialoguer::{console::Term, theme::ColorfulTheme, Input, Select},
@@ -129,7 +129,6 @@ pub(crate) async fn create_new_project(
     )
     .await?;
 
-    ensure_default_frontend_app_for_project(env, &access_token, &project, runner, Some(repository))
-        .await?;
+    ensure_default_app_for_project(env, &access_token, &project, runner, Some(repository)).await?;
     Ok(project)
 }

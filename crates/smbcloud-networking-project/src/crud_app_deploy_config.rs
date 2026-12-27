@@ -7,14 +7,14 @@ use {
     },
     smbcloud_network::{
         environment::Environment,
-        network::{bearer_value, parse_error_response},
+        network::{bearer_value, parse_error_response, request},
     },
     smbcloud_networking::{constants::SMB_USER_AGENT, smb_client::SmbClient},
     std::time::Duration,
 };
 
-/// `GET /v1/apps/:app_id/deploy_config`. Unlike the `frontend_apps` route, an
-/// app's own deploy token may call this, so a CI job can learn the app's
+/// `GET /v1/apps/:app_id/deploy_config`. An app's own deploy token may call
+/// this, so a CI job can learn the app's
 /// `publish_target` without a user session.
 ///
 /// A 401 or 403 comes back as `ErrorCode::Unauthorized` and a 404 as
@@ -57,4 +57,19 @@ pub async fn get_app_deploy_config(
         }),
         _ => parse_error_response(response).await,
     }
+}
+
+/// The same settings read with a signed-in user's session.
+pub async fn get_deploy_config(
+    environment: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    app_id: &str,
+) -> Result<DeployConfig, ErrorResponse> {
+    let url = build_app_deploy_config_url(environment, client, app_id);
+    let builder = Client::new()
+        .get(url)
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
 }

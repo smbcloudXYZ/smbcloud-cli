@@ -197,7 +197,7 @@ source ~/.bashrc 2>/dev/null || true
         DeploymentPayload {
             commit_hash: deploy_ref.clone(),
             status: DeploymentStatus::Started,
-            frontend_app_id: config.project.frontend_app_id.clone(),
+            frontend_app_id: config.project.deploy_app_id(),
         },
     )
     .await
@@ -268,7 +268,7 @@ source ~/.bashrc 2>/dev/null || true
             DeploymentPayload {
                 commit_hash: deploy_ref,
                 status: DeploymentStatus::Done,
-                frontend_app_id: config.project.frontend_app_id.clone(),
+                frontend_app_id: config.project.deploy_app_id(),
             },
         )
         .await
@@ -390,7 +390,7 @@ async fn mark_failed(
             DeploymentPayload {
                 commit_hash: deploy_ref.to_owned(),
                 status: DeploymentStatus::Failed,
-                frontend_app_id: config.project.frontend_app_id.clone(),
+                frontend_app_id: config.project.deploy_app_id(),
             },
         )
         .await;

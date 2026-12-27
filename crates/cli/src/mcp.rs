@@ -54,10 +54,10 @@ use {
         mail_message::{get_mail_message, get_mail_messages},
     },
     smbcloud_model::{
+        app::{AppCreate, AppType, DeployRepoCreate, RepoKind},
         app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
         deploy_config::DeployConfig,
         deploy_config_update::DeployConfigUpdate,
-        frontend_app::{AppType, DeployRepoCreate, FrontendAppCreate, RepoKind},
         mail::{
             MailAppCreate, MailAppUpdate, MailInboxCreate, MailInboxUpdate, MailMessage,
             MailTestEmailRequest,
@@ -68,15 +68,15 @@ use {
     },
     smbcloud_network::environment::Environment,
     smbcloud_networking_project::{
-        crud_app_env_vars::{delete_env_var, list_env_vars, set_env_vars},
-        crud_deploy_repo_create::create_deploy_repo,
-        crud_frontend_app_create::create_frontend_app,
-        crud_frontend_app_deploy_config::get_deploy_config,
-        crud_frontend_app_domains::{
+        crud_app_create::create_app,
+        crud_app_deploy_config::get_deploy_config,
+        crud_app_domains::{
             add_app_domain, list_app_domains, remove_app_domain, verify_app_domain,
         },
-        crud_frontend_app_read::{get_frontend_app, get_frontend_apps_by_project},
-        crud_frontend_app_update_deploy_config::update_deploy_config,
+        crud_app_env_vars::{delete_env_var, list_env_vars, set_env_vars},
+        crud_app_read::{get_app, get_apps_by_project},
+        crud_app_update_deploy_config::update_deploy_config,
+        crud_deploy_repo_create::create_deploy_repo,
         crud_project_create::create_project,
         crud_project_delete::delete_project,
         crud_project_deployment_read::{get_deployment, get_deployments},
@@ -894,9 +894,9 @@ struct FrontendAppNewArgs {
     deploy_repo_id: Option<i64>,
 }
 
-fn frontend_app_create(args: FrontendAppNewArgs) -> FrontendAppCreate {
+fn frontend_app_create(args: FrontendAppNewArgs) -> AppCreate {
     let runner: Runner = args.runner.unwrap_or(McpRunner::NodeJs).into();
-    FrontendAppCreate {
+    AppCreate {
         name: args.name,
         project_id: args.project_id,
         app_type: AppType::Web,
@@ -1332,10 +1332,9 @@ impl SmbMcpServer {
         // prompt to pick a frontend app; the caller names one explicitly.
         let frontend_app = match args.frontend_app_id {
             Some(frontend_app_id) => {
-                let frontend_app =
-                    get_frontend_app(self.environment, client(), token, &frontend_app_id)
-                        .await
-                        .map_err(to_error_data)?;
+                let frontend_app = get_app(self.environment, client(), token, &frontend_app_id)
+                    .await
+                    .map_err(to_error_data)?;
                 if frontend_app.project_id != project.id {
                     return Err(invalid_request(format!(
                         "Frontend app {frontend_app_id} does not belong to project {}.",
@@ -2916,10 +2915,9 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppListArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_apps =
-            get_frontend_apps_by_project(self.environment, client(), token, args.project_id)
-                .await
-                .map_err(to_error_data)?;
+        let frontend_apps = get_apps_by_project(self.environment, client(), token, args.project_id)
+            .await
+            .map_err(to_error_data)?;
         json_result(&frontend_apps)
     }
 
@@ -2932,7 +2930,7 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppShowArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_app = get_frontend_app(self.environment, client(), token, &args.id)
+        let frontend_app = get_app(self.environment, client(), token, &args.id)
             .await
             .map_err(to_error_data)?;
         json_result(&frontend_app)
@@ -2954,10 +2952,9 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppNewArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_app =
-            create_frontend_app(self.environment, client(), token, frontend_app_create(args))
-                .await
-                .map_err(to_error_data)?;
+        let frontend_app = create_app(self.environment, client(), token, frontend_app_create(args))
+            .await
+            .map_err(to_error_data)?;
         json_result(&frontend_app)
     }
 

@@ -1,5 +1,5 @@
 use {
-    crate::url_builder::build_frontend_app_update_deploy_config_url,
+    crate::url_builder::build_app_update_deploy_config_url,
     reqwest::Client,
     smbcloud_model::{
         deploy_config::DeployConfig, deploy_config_update::DeployConfigUpdate,
@@ -13,10 +13,10 @@ pub async fn update_deploy_config(
     environment: Environment,
     client: (&SmbClient, &str),
     access_token: String,
-    frontend_app_id: &str,
+    app_id: &str,
     payload: &DeployConfigUpdate,
 ) -> Result<DeployConfig, ErrorResponse> {
-    let url = build_frontend_app_update_deploy_config_url(environment, client, frontend_app_id);
+    let url = build_app_update_deploy_config_url(environment, client, app_id);
     let builder = Client::new()
         .patch(url)
         .header("Authorization", access_token)

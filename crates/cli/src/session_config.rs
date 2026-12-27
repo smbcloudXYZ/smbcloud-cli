@@ -10,9 +10,7 @@
 
 use crate::accounts::Accounts;
 use anyhow::{anyhow, Result};
-use smbcloud_model::{
-    frontend_app::FrontendApp, project::Config, project::Project, tenant::Tenant,
-};
+use smbcloud_model::{app::App, project::Config, project::Project, tenant::Tenant};
 use smbcloud_network::environment::Environment;
 use std::path::PathBuf;
 
@@ -83,22 +81,18 @@ pub fn current_tenant_id(env: Environment) -> Result<Option<String>> {
 }
 
 /// Selects a project for the session. Clears any previously selected
-/// frontend app — it belonged to the old project and no longer applies.
-pub fn set_current_project(
-    env: Environment,
-    project: Project,
-    frontend_app: Option<FrontendApp>,
-) -> Result<Config> {
+/// app — it belonged to the old project and no longer applies.
+pub fn set_current_project(env: Environment, project: Project, app: Option<App>) -> Result<Config> {
     let mut config = read(env)?;
     config.current_project = Some(project);
-    config.current_frontend_app = frontend_app;
+    config.current_frontend_app = app;
     write(env, &config)?;
     Ok(config)
 }
 
 /// Selects a tenant for the session. A previously selected project that
 /// belongs to a different tenant is no longer in scope, so it (and its
-/// frontend app) is cleared along with it.
+/// app) is cleared along with it.
 pub fn set_current_tenant(env: Environment, tenant: Tenant) -> Result<Config> {
     let mut config = read(env)?;
 

@@ -1,4 +1,4 @@
-//! An app's environment variables (`/v1/frontend_apps/:id/env_vars`). Replies
+//! An app's environment variables (`/v1/apps/:id/env_vars`). Replies
 //! carry names and dates only. The endpoint that reveals a value is left out on
 //! purpose, so no caller of this crate can print one.
 

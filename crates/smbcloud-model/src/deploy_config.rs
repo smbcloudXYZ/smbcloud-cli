@@ -5,7 +5,7 @@ use {
 
 /// Server-side deploy configuration returned by the API.
 ///
-/// The CLI fetches this from `GET /v1/frontend_apps/{id}/deploy_config`
+/// The CLI fetches this from `GET /v1/apps/{id}/deploy_config`
 /// and merges the populated fields into the local `.smb/config.toml`.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct DeployConfig {

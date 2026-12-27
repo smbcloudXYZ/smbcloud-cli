@@ -6,8 +6,7 @@ use {
             setup_create_new_project::create_new_project, setup_select_project::select_project,
         },
         project::deploy_target::{
-            ensure_default_frontend_app_for_project, merge_project_with_frontend_app,
-            resolve_frontend_app_for_project,
+            ensure_default_app_for_project, merge_project_with_app, resolve_app_for_project,
         },
         token::get_smb_token::get_smb_token,
         ui::highlight,
@@ -79,14 +78,11 @@ pub(crate) async fn setup_project(
     };
 
     let deploy_target =
-        match resolve_frontend_app_for_project(env, &access_token, &workspace_project, true).await?
-        {
-            Some(frontend_app) => {
-                merge_project_with_frontend_app(&workspace_project, &frontend_app)
-            }
+        match resolve_app_for_project(env, &access_token, &workspace_project, true).await? {
+            Some(app) => merge_project_with_app(&workspace_project, &app),
             // Older workspace projects still carry legacy runner/repository
             // fields; reuse them when seeding the project's first app.
-            None => match ensure_default_frontend_app_for_project(
+            None => match ensure_default_app_for_project(
                 env,
                 &access_token,
                 &workspace_project,
@@ -95,9 +91,7 @@ pub(crate) async fn setup_project(
             )
             .await
             {
-                Ok(frontend_app) => {
-                    merge_project_with_frontend_app(&workspace_project, &frontend_app)
-                }
+                Ok(app) => merge_project_with_app(&workspace_project, &app),
                 Err(_) => workspace_project.clone(),
             },
         };
