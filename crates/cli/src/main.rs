@@ -9,11 +9,11 @@ use {
         },
         admin_settings::process_admin_settings,
         agent, clear_smb_token,
-        cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands, EnvCommands},
+        cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         deploy::{
-            env_file::process_env_export,
+            env_vars::process_env,
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
             process_migrate::process_migrate,
         },
@@ -272,9 +272,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Tenant { command }) => process_tenant(cli.environment, command).await,
         Some(Commands::ControlKit { command }) => process_controlkit(command).await,
         Some(Commands::Migrate {}) => process_migrate(cli.environment).await,
-        Some(Commands::Env {
-            command: EnvCommands::Export { app, output },
-        }) => process_env_export(cli.environment, &app, &output).await,
+        Some(Commands::Env { command }) => process_env(cli.environment, command).await,
         Some(Commands::Agent(_)) => unreachable!("handled in main: the agent has no spinner"),
         None => unreachable!("handled above: bare invocation prints help and exits"),
     }

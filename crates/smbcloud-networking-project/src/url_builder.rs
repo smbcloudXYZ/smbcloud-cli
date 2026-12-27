@@ -166,6 +166,23 @@ pub(crate) fn build_frontend_app_domains_url(
     url_builder.build()
 }
 
+/// `/v1/frontend_apps/:id/env_vars`, plus an optional `/:key`.
+pub(crate) fn build_app_env_vars_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    app_id: &str,
+    key: Option<&str>,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/frontend_apps");
+    url_builder.add_route(app_id);
+    url_builder.add_route("env_vars");
+    if let Some(key) = key {
+        url_builder.add_route(key);
+    }
+    url_builder.build()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

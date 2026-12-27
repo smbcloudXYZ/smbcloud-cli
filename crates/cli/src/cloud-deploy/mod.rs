@@ -1,5 +1,6 @@
 pub mod config;
 pub mod env_file;
+pub mod env_vars;
 mod git;
 mod hooks;
 pub mod process_deploy;
