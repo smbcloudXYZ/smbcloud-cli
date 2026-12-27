@@ -24,6 +24,7 @@ use {
             change_sending, login_from_environment, publish_to_namecheap, sending_status,
             SendingAction,
         },
+        deploy::env_vars::{check_name, Import},
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
             send::{resolve_api_key, send_email, OutboundEmail},
@@ -66,6 +67,7 @@ use {
     },
     smbcloud_network::environment::Environment,
     smbcloud_networking_project::{
+        crud_app_env_vars::{delete_env_var, list_env_vars, set_env_vars},
         crud_deploy_repo_create::create_deploy_repo,
         crud_frontend_app_create::create_frontend_app,
         crud_frontend_app_deploy_config::get_deploy_config,
@@ -929,6 +931,28 @@ struct AppDomainIdArgs {
     frontend_app_id: String,
     /// The domain id, from `app_domain_list`.
     domain_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct EnvVarsListArgs {
+    /// The app whose variable names to list.
+    app_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct EnvVarsImportArgs {
+    /// The app to set the variables on.
+    app_id: String,
+    /// Absolute path of an env file on this computer.
+    path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct EnvVarsUnsetArgs {
+    /// The app to remove the variable from.
+    app_id: String,
+    /// The variable's name.
+    key: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3053,6 +3077,85 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List the names of an app's environment variables and when each last \
+                       changed, as JSON. Values are never returned.",
+        annotations(
+            title = "List App Variables",
+            read_only_hint = true,
+            destructive_hint = false
+        )
+    )]
+    async fn env_vars_list(
+        &self,
+        Parameters(args): Parameters<EnvVarsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let names = list_env_vars(self.environment, client(), &token, &args.app_id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "env_var_keys": names }))
+    }
+
+    #[tool(
+        description = "Set an app's environment variables from an env file on this computer. \
+                       Variables not in the file are kept; ones with the same name are \
+                       replaced. Pass the file's path and do not read the file yourself or put \
+                       a value in the chat. Takes effect on the next deploy. Returns the names \
+                       that were set, never the values.",
+        annotations(
+            title = "Import App Variables",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn env_vars_import(
+        &self,
+        Parameters(args): Parameters<EnvVarsImportArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        if !args.path.is_absolute() {
+            return Err(invalid_request("path must be absolute."));
+        }
+        let import =
+            Import::from_file(&args.path).map_err(|error| invalid_request(error.to_string()))?;
+        let names = set_env_vars(
+            self.environment,
+            client(),
+            &token,
+            &args.app_id,
+            &import.vars,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&serde_json::json!({
+            "set": import.vars.keys().collect::<Vec<_>>(),
+            "ignored": import.ignored,
+            "env_var_keys": names,
+        }))
+    }
+
+    #[tool(
+        description = "Remove one environment variable from an app. Takes effect on the next \
+                       deploy. The value cannot be brought back. Returns the remaining names.",
+        annotations(
+            title = "Remove App Variable",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn env_vars_unset(
+        &self,
+        Parameters(args): Parameters<EnvVarsUnsetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        check_name(&args.key).map_err(|error| invalid_request(error.to_string()))?;
+        let names = delete_env_var(self.environment, client(), &token, &args.app_id, &args.key)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "env_var_keys": names }))
+    }
+
+    #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
                        paths, build commands), returned as JSON.",
         annotations(
@@ -3344,6 +3447,9 @@ mod tests {
             "app_domain_add",
             "app_domain_verify",
             "app_domain_remove",
+            "env_vars_list",
+            "env_vars_import",
+            "env_vars_unset",
             "deploy",
             "migrate",
             "tenant_list",
@@ -3617,7 +3723,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 28] = [
+        const READ_ONLY: [&str; 29] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -3630,6 +3736,7 @@ mod tests {
             "domains_search",
             "domains_show",
             "domains_site_verifications_list",
+            "env_vars_list",
             "flags_get",
             "flags_list",
             "frontend_app_list",

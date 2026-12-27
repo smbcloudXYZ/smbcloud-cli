@@ -102,6 +102,8 @@ Prerequisites, once per app:
 
 ## Console environment variables
 
+Set them in the console or with `smb env set KEY`, `smb env import <file>` and `smb env unset KEY`. `smb env list` shows the names.
+
 Each deploy writes the app's console variables to `~/.smbcloud/env/<binary_name>.env` (mode 600) before the restart.
 
 - systemd: the deploy adds the drop-in `<binary_name>.service.d/smbcloud-env.conf`, so console values win over the unit's own `EnvironmentFile=`.
