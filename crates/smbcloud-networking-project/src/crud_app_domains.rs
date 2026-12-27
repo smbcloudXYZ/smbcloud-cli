@@ -1,8 +1,8 @@
-//! Custom domains of a frontend app (`/v1/frontend_apps/:id/domains`). Every
+//! Custom domains of an app (`/v1/apps/:id/domains`). Every
 //! call answers with the whole list, `{domains, server, available}`, kept as
 //! JSON so new fields from the API pass through unchanged.
 
-use crate::url_builder::build_frontend_app_domains_url;
+use crate::url_builder::build_app_domains_url;
 use reqwest::Client;
 use serde_json::{json, Value};
 use smbcloud_model::error_codes::ErrorResponse;
@@ -14,9 +14,9 @@ pub async fn list_app_domains(
     env: Environment,
     client: (&SmbClient, &str),
     access_token: String,
-    frontend_app_id: &str,
+    app_id: &str,
 ) -> Result<Value, ErrorResponse> {
-    let url = build_frontend_app_domains_url(env, client, frontend_app_id, None, None);
+    let url = build_app_domains_url(env, client, app_id, None, None);
     request(
         Client::new()
             .get(url)
@@ -32,11 +32,11 @@ pub async fn add_app_domain(
     env: Environment,
     client: (&SmbClient, &str),
     access_token: String,
-    frontend_app_id: &str,
+    app_id: &str,
     name: &str,
     with_www_redirect: bool,
 ) -> Result<Value, ErrorResponse> {
-    let url = build_frontend_app_domains_url(env, client, frontend_app_id, None, None);
+    let url = build_app_domains_url(env, client, app_id, None, None);
     request(
         Client::new()
             .post(url)
@@ -52,16 +52,10 @@ pub async fn verify_app_domain(
     env: Environment,
     client: (&SmbClient, &str),
     access_token: String,
-    frontend_app_id: &str,
+    app_id: &str,
     domain_id: i64,
 ) -> Result<Value, ErrorResponse> {
-    let url = build_frontend_app_domains_url(
-        env,
-        client,
-        frontend_app_id,
-        Some(domain_id),
-        Some("verify"),
-    );
+    let url = build_app_domains_url(env, client, app_id, Some(domain_id), Some("verify"));
     request(
         Client::new()
             .post(url)
@@ -76,10 +70,10 @@ pub async fn remove_app_domain(
     env: Environment,
     client: (&SmbClient, &str),
     access_token: String,
-    frontend_app_id: &str,
+    app_id: &str,
     domain_id: i64,
 ) -> Result<Value, ErrorResponse> {
-    let url = build_frontend_app_domains_url(env, client, frontend_app_id, Some(domain_id), None);
+    let url = build_app_domains_url(env, client, app_id, Some(domain_id), None);
     request(
         Client::new()
             .delete(url)

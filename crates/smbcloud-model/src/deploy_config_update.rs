@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Payload sent to PATCH /v1/frontend_apps/:id with deploy config fields.
+/// Payload sent to PATCH /v1/apps/:id with deploy config fields.
 /// Only non-None fields are serialized to the request body.
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct DeployConfigUpdate {

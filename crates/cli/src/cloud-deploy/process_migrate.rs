@@ -13,7 +13,7 @@ use {
         project::{DeploymentMethod, Project},
     },
     smbcloud_network::environment::Environment,
-    smbcloud_networking_project::crud_frontend_app_update_deploy_config::update_deploy_config,
+    smbcloud_networking_project::crud_app_update_deploy_config::update_deploy_config,
     smbcloud_utils::{config::Config, write_config::write_config},
     spinners::Spinner,
     std::{
@@ -185,7 +185,8 @@ fn strip_project(project: &Project) -> Project {
         name: project.name.clone(),
         runner: project.runner,
         deployment_method: DeploymentMethod::default(),
-        frontend_app_id: project.frontend_app_id.clone(),
+        app_id: None,
+        frontend_app_id: project.deploy_app_id(),
         description: project.description.clone(),
         // Everything below is intentionally cleared.
         path: None,
@@ -237,7 +238,7 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
 
     let to_migrate: Vec<Project> = candidates
         .into_iter()
-        .filter(|project| project.frontend_app_id.is_some())
+        .filter(|project| project.deploy_app_id().is_some())
         .collect();
 
     if to_migrate.is_empty() {
@@ -245,7 +246,7 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
         return Ok(CommandResult {
             spinner,
             symbol: succeed_symbol(),
-            msg: succeed_message("No projects with a frontend_app_id found — nothing to migrate."),
+            msg: succeed_message("No projects with an app_id found — nothing to migrate."),
         });
     }
 
@@ -258,14 +259,11 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
     let mut failed = 0usize;
 
     for project in &to_migrate {
-        let Some(frontend_app_id) = project.frontend_app_id.as_deref() else {
+        let Some(app_id) = project.deploy_app_id() else {
             continue;
         };
 
-        println!(
-            "\n  Migrating '{}' (frontend_app_id: {})...",
-            project.name, frontend_app_id
-        );
+        println!("\n  Migrating '{}' (app_id: {})...", project.name, app_id);
 
         let pm2_env = match ecosystem_config_path(project) {
             Some(ecosystem_path) => {
@@ -310,15 +308,7 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
             }
         };
 
-        match update_deploy_config(
-            env,
-            client(),
-            access_token.clone(),
-            frontend_app_id,
-            &payload,
-        )
-        .await
-        {
+        match update_deploy_config(env, client(), access_token.clone(), &app_id, &payload).await {
             Ok(_) => {
                 println!("    {} Migrated successfully.", succeed_symbol());
                 migrated += 1;

@@ -39,9 +39,9 @@ impl Display for DeploymentMethod {
 pub struct Config {
     /// Legacy project field — kept for backward compatibility during migration.
     pub current_project: Option<Project>,
-    /// The active FrontendApp for CLI deploy operations.
+    /// The active App for CLI deploy operations.
     #[serde(default)]
-    pub current_frontend_app: Option<crate::frontend_app::FrontendApp>,
+    pub current_frontend_app: Option<crate::app::App>,
     pub current_auth_app: Option<AuthApp>,
     /// The tenant selected with `smb tenant use`. Determines which workspace
     /// tenant-scoped operations (e.g. `smb project new`) target — the API
@@ -69,8 +69,12 @@ pub struct Project {
     pub path: Option<String>,
     pub repository: Option<String>,
     pub description: Option<String>,
-    /// Deployable app ID for precise deployment tracking. Optional during the
-    /// migration away from project-as-app semantics.
+    /// The deployable app's id. Optional during the migration away from
+    /// project-as-app semantics. Read it with [`Project::deploy_app_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// The old name of `app_id`. Older CLIs read only this one, so it is still
+    /// what the CLI writes to `.smb/config.toml`.
     pub frontend_app_id: Option<String>,
     /// Repo ID backing this deploy target. Optional until the API exposes it
     /// consistently to the CLI.
@@ -160,6 +164,21 @@ pub struct Project {
     /// URLs that must answer with a success status once the deploy is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verify_urls: Option<Vec<String>>,
+}
+
+impl Project {
+    /// The app this target deploys, from `app_id` or `frontend_app_id`.
+    pub fn deploy_app_id(&self) -> Option<String> {
+        self.app_id.clone().or_else(|| self.frontend_app_id.clone())
+    }
+
+    /// Whether `app_id` and `frontend_app_id` name two different apps.
+    pub fn has_conflicting_app_ids(&self) -> bool {
+        match (&self.app_id, &self.frontend_app_id) {
+            (Some(app_id), Some(old)) => !app_id.eq_ignore_ascii_case(old),
+            _ => false,
+        }
+    }
 }
 
 impl Display for Project {

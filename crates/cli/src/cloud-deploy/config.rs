@@ -12,7 +12,7 @@ use {
     smbcloud_network::environment::Environment,
     smbcloud_networking::smb_client::SmbClient,
     smbcloud_networking_project::{
-        crud_frontend_app_deploy_config::get_deploy_config, crud_project_read::get_project,
+        crud_app_deploy_config::get_deploy_config, crud_project_read::get_project,
     },
     smbcloud_utils::config::Config,
     spinners::Spinner,
@@ -65,6 +65,13 @@ pub(crate) async fn get_config(
             handle_config_error()?
         }
     };
+    if let Some(message) = config.app_id_conflict() {
+        return Err(ErrorResponse::Error {
+            error_code: ErrorCode::InputError,
+            message,
+        });
+    }
+
     spinner.stop_and_persist(
         " ",
         format!(
@@ -87,12 +94,11 @@ pub(crate) async fn overlay_server_config(
     access_token: &str,
     config: &mut Config,
 ) -> bool {
-    let frontend_app_id = match config.project.frontend_app_id {
-        Some(ref id) => id.clone(),
-        None => return false,
+    let Some(app_id) = config.project.deploy_app_id() else {
+        return false;
     };
 
-    match get_deploy_config(env, client(), access_token.to_string(), &frontend_app_id).await {
+    match get_deploy_config(env, client(), access_token.to_string(), &app_id).await {
         Ok(deploy_config) => {
             if let Some(remote_kind) = deploy_config.kind {
                 config.project.kind = Some(remote_kind);

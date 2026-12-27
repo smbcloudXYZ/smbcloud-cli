@@ -2,8 +2,8 @@ use {
     crate::url_builder::build_deploy_repos_url,
     reqwest::Client,
     smbcloud_model::{
+        app::{DeployRepo, DeployRepoCreate},
         error_codes::ErrorResponse,
-        frontend_app::{DeployRepo, DeployRepoCreate},
     },
     smbcloud_network::{environment::Environment, network::request},
     smbcloud_networking::{constants::SMB_USER_AGENT, smb_client::SmbClient},

@@ -84,7 +84,7 @@ async fn deploy_static_build(
     let start_payload = DeploymentPayload {
         commit_hash: deploy_ref.clone(),
         status: DeploymentStatus::Started,
-        frontend_app_id: config.project.frontend_app_id.clone(),
+        frontend_app_id: config.project.deploy_app_id(),
     };
 
     let created_deployment = create_deployment(
@@ -112,7 +112,7 @@ async fn deploy_static_build(
                 let failed_payload = DeploymentPayload {
                     commit_hash: deploy_ref.clone(),
                     status: DeploymentStatus::Failed,
-                    frontend_app_id: config.project.frontend_app_id.clone(),
+                    frontend_app_id: config.project.deploy_app_id(),
                 };
                 let _ = update(
                     env,
@@ -134,7 +134,7 @@ async fn deploy_static_build(
         let done_payload = DeploymentPayload {
             commit_hash: deploy_ref,
             status: DeploymentStatus::Done,
-            frontend_app_id: config.project.frontend_app_id.clone(),
+            frontend_app_id: config.project.deploy_app_id(),
         };
         match update(
             env,

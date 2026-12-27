@@ -242,7 +242,7 @@ pub enum EnvCommands {
     /// shell or systemd reads. For deploys that do not run `smb deploy`. Uses
     /// SMB_TOKEN when set. Values are never printed.
     Export {
-        /// The app's id (frontend_app_id in .smb/config.toml).
+        /// The app's id (app_id in .smb/config.toml).
         #[arg(long)]
         app: String,
         /// Where to write the file.

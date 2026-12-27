@@ -136,7 +136,7 @@ pub(crate) fn deploy_config_error_message(error: &ErrorResponse, app_id: &str) -
             "The deploy token was refused: it is revoked, expired, or for another app.".to_string()
         }
         ErrorCode::ProjectNotFound => {
-            format!("No app {app_id}: check frontend_app_id in .smb/config.toml.")
+            format!("No app {app_id}: check app_id in .smb/config.toml.")
         }
         _ => format!("Could not read the app's deploy config: {error}"),
     }
@@ -151,7 +151,7 @@ enum Route {
 
 /// Decides the login-path route from the app's deploy config read.
 ///
-/// `remote` is `None` when the project has no `frontend_app_id`. A failed read
+/// `remote` is `None` when the project has no app id. A failed read
 /// is an error and never falls back to the SSH paths, which ship for real.
 /// The SSH paths also refuse `--dry-run` and `--prebuilt`, since they would
 /// ignore them.
@@ -186,9 +186,9 @@ async fn process_deploy_with_token(
 ) -> Result<CommandResult> {
     let config = get_config(env, Some(&token)).await?;
     let config = select_project(config, project_name)?;
-    let app_id = config.project.frontend_app_id.clone().ok_or_else(|| {
+    let app_id = config.project.deploy_app_id().ok_or_else(|| {
         anyhow!(fail_message(
-            "The project has no frontend_app_id in .smb/config.toml, so SMB_TOKEN has no app to deploy."
+            "The project has no app_id in .smb/config.toml, so SMB_TOKEN has no app to deploy."
         ))
     })?;
     let remote = get_app_deploy_config(env, client(), &token, &app_id)
@@ -350,7 +350,7 @@ pub async fn process_deploy(
 
     // Apps the server publishes as artifacts deploy over HTTPS: no SSH key,
     // no host pinning, no `me`. Everything else keeps the SSH paths below.
-    let app_id = config.project.frontend_app_id.clone();
+    let app_id = config.project.deploy_app_id();
     let remote = match app_id.as_deref() {
         Some(id) => Some(get_app_deploy_config(env, client(), &access_token, id).await),
         None => None,
@@ -509,12 +509,12 @@ async fn git_deploy(
         Err(_) => return Err(anyhow!("Cannot resolve main branch.")),
     };
 
-    let frontend_app_id = config.project.frontend_app_id.clone();
+    let app_id = config.project.deploy_app_id();
 
     let payload = DeploymentPayload {
         commit_hash: commit_hash.to_string(),
         status: DeploymentStatus::Started,
-        frontend_app_id: frontend_app_id.clone(),
+        frontend_app_id: app_id.clone(),
     };
 
     let created_deployment =
@@ -551,7 +551,7 @@ async fn git_deploy(
         let access_token_for_update_cb = update_access_token.clone();
         let project_id_for_update_cb = update_project_id;
         let deployment_id_for_update_cb = update_deployment_id;
-        let frontend_app_id_for_update_cb = frontend_app_id.clone();
+        let app_id_for_update_cb = app_id.clone();
 
         move |_refname, status_message| {
             if let Some(e) = status_message {
@@ -565,7 +565,7 @@ async fn git_deploy(
                     let update_payload = DeploymentPayload {
                         commit_hash: commit_hash.to_string(),
                         status: DeploymentStatus::Failed,
-                        frontend_app_id: frontend_app_id_for_update_cb.clone(),
+                        frontend_app_id: app_id_for_update_cb.clone(),
                     };
 
                     // We are in a sync callback, so we need to block on the async task.
@@ -606,7 +606,7 @@ async fn git_deploy(
             let update_payload = DeploymentPayload {
                 commit_hash: commit_hash.to_string(),
                 status: DeploymentStatus::Done,
-                frontend_app_id: frontend_app_id.clone(),
+                frontend_app_id: app_id.clone(),
             };
             let result = update(
                 env,
@@ -656,7 +656,7 @@ mod tests {
     fn missing_app_message() {
         assert_eq!(
             deploy_config_error_message(&error(ErrorCode::ProjectNotFound), "7"),
-            "No app 7: check frontend_app_id in .smb/config.toml."
+            "No app 7: check app_id in .smb/config.toml."
         );
     }
 

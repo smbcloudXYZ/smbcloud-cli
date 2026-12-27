@@ -204,17 +204,20 @@ fn app_id_from_config(path: &Path, project: Option<&str>) -> Result<String> {
             error.message()
         ))
     })?;
+    if let Some(message) = config.app_id_conflict() {
+        return Err(failure(&message));
+    }
     let projects = config.projects.unwrap_or_default();
     let selected = match project {
         Some(name) => projects.iter().find(|entry| entry.name == name),
         None => Some(&config.project),
     };
     selected
-        .and_then(|entry| entry.frontend_app_id.clone())
+        .and_then(|entry| entry.deploy_app_id())
         .ok_or_else(|| {
             let with_apps: Vec<&str> = projects
                 .iter()
-                .filter(|entry| entry.frontend_app_id.is_some())
+                .filter(|entry| entry.deploy_app_id().is_some())
                 .map(|entry| entry.name.as_str())
                 .collect();
             if with_apps.is_empty() {
@@ -485,6 +488,10 @@ mod tests {
             format!("name = \"x\"\n[project]\n{}", project("x", Some("one"))),
         )
         .unwrap();
+        assert_eq!(app_id_from_config(&path, None).unwrap(), "one");
+
+        let renamed = project("x", Some("one")).replace("frontend_app_id", "app_id");
+        std::fs::write(&path, format!("name = \"x\"\n[project]\n{renamed}")).unwrap();
         assert_eq!(app_id_from_config(&path, None).unwrap(), "one");
 
         std::fs::write(
