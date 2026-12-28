@@ -1,10 +1,12 @@
 # smbCloud for Claude
 
-This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. The first part of the account it covers is smbCloud Mail: Claude can read the mail in your inboxes, search it, send messages from an inbox you own, run a web search, and add the verification record Google, Bing, Apple or Meta ask for on a domain you bought through smbCloud, all from the conversation.
+This plugin connects Claude to your [smbCloud](https://smbcloud.xyz) account. Claude can look up your teams, projects, Auth apps, deployments, domains and DNS records, all read-only. It can read and search the mail in your smbCloud Mail inboxes, send messages from an inbox you own, run a web search, and add the verification record Google, Bing, Apple or Meta ask for on a domain you bought through smbCloud, all from the conversation.
 
 ## What you can ask
 
 - "What came in overnight on my support inbox?"
+- "Which of my projects deployed this week, and did anything fail?"
+- "Which social logins are on for my Auth app?"
 - "Find the email from the accountant about the March invoice and summarize it."
 - "Reply to the last message in my sales inbox saying we can meet on Thursday."
 - "Add this Google Search Console verification value to the domain I bought through smbCloud."
@@ -17,6 +19,18 @@ The plugin adds one MCP server, `smbcloud`, with these tools:
 | Tool | What it does |
 | --- | --- |
 | `whoami` | Shows the account you are signed in as. |
+| `tenant_list` | Lists your teams and your role in each. |
+| `project_list` | Lists the projects in your teams. |
+| `project_show` | Shows one project. |
+| `auth_app_list` | Lists your Auth apps. |
+| `auth_app_show` | Shows one Auth app: password rules, redirect URLs, social logins and user count. No secrets and no user records. |
+| `frontend_app_list` | Lists your deployable apps. |
+| `frontend_app_show` | Shows one app and its custom domains. No environment variables or deploy config. |
+| `deployments` | Lists a project's deployments, newest first. |
+| `deployment_show` | Shows one deployment. |
+| `deploy_plan` | Shows a team's Deploy plan and how much of it is used. |
+| `domains_list` | Lists the domains your teams bought through smbCloud. |
+| `domains_dns_list` | Lists a domain's nameservers and DNS records. |
 | `list_mailboxes` | Lists your inboxes. |
 | `list_messages` | Lists received messages in an inbox. |
 | `get_message` | Reads one message. |
@@ -27,7 +41,7 @@ The plugin adds one MCP server, `smbcloud`, with these tools:
 | `domains_site_verifications_list` | Lists the verification records (Google Search Console, Bing, Apple, Meta) a domain you bought through smbCloud already publishes. |
 | `domains_site_verifications_add` | Adds one of those records to a domain you bought through smbCloud. It only adds and never replaces another record. |
 
-Claude can only reach inboxes and domains that belong to the account you sign in with. Domains bought elsewhere are refused.
+Claude can only reach the teams, projects, inboxes and domains of the account you sign in with. Verification records can only be added to domains bought through smbCloud.
 
 ## Signing in
 
@@ -35,7 +49,7 @@ The first time you use the plugin, Claude opens a smbCloud page in your browser.
 
 ## What data is sent where
 
-The plugin talks only to `https://api.smbcloud.xyz/v1/mcp`, the smbCloud API. Claude sends it the arguments for each tool (an inbox, a search query, the text of a message you ask it to send) and gets back the results (message contents and metadata). The plugin stores nothing on your machine and has no scripts, executables, or hooks.
+The plugin talks only to `https://api.smbcloud.xyz/v1/mcp`, the smbCloud API. Claude sends it the arguments for each tool (an inbox, a project, a search query, the text of a message you ask it to send) and gets back the results (account details, message contents and metadata). The plugin stores nothing on your machine and has no scripts, executables, or hooks.
 
 `web_search` runs on a third-party search provider: smbCloud passes it the search query and the number of results requested, and nothing else. The [privacy policy](https://smbcloud.xyz/privacy-policy) names the provider and says what smbCloud keeps.
 

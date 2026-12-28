@@ -148,6 +148,11 @@ expectPlugin(
   "smbCloud",
 );
 expectPlugin("MCP server URL", claudeServers.smbcloud?.url, openaiServers.smbcloud?.url, "https://api.smbcloud.xyz/v1/mcp");
+const claudeKeywords = (claudePlugin.keywords ?? []).join(", ");
+const openaiKeywords = (openaiPlugin.keywords ?? []).join(", ");
+if (claudeKeywords !== openaiKeywords) {
+  pluginMismatches.push(`keywords: Claude [${claudeKeywords}], OpenAI [${openaiKeywords}]`);
+}
 if (Object.keys(claudeServers).length !== 1 || Object.keys(openaiServers).length !== 1) {
   pluginMismatches.push("each plugin must bundle exactly one MCP server, smbcloud");
 }
