@@ -1853,7 +1853,7 @@ impl SmbMcpServer {
                         .map_err(to_error_data)?;
                 json_result(&list)
             }
-            _ => Err(invalid_request("Pass `domain` or `id`, not both.")),
+            _ => Err(invalid_request("Pass exactly one of `domain` or `id`.")),
         }
     }
 
@@ -1900,7 +1900,7 @@ impl SmbMcpServer {
                 .map_err(to_error_data)?;
                 json_result(&result)
             }
-            _ => Err(invalid_request("Pass `domain` or `id`, not both.")),
+            _ => Err(invalid_request("Pass exactly one of `domain` or `id`.")),
         }
     }
 
@@ -3153,6 +3153,14 @@ impl SmbMcpServer {
             .filter_map(|domain| domain["id"].as_i64())
             .collect();
         let token = self.access_token()?;
+        if added.is_empty() {
+            let mut result = json_result(&listed)?;
+            result.content.push(ContentBlock::text(
+                "No DNS record was written: no added name is one smbCloud can write and still \
+                 waits for a record.",
+            ));
+            return Ok(result);
+        }
         let mut latest = listed;
         for domain_id in added {
             latest = crate::domains_dns::publish_app_domain_dns(
