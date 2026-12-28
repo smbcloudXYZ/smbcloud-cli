@@ -109,6 +109,101 @@ impl ProjectDomain {
     }
 }
 
+/// The zone holding a domain's records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsZone {
+    pub name: String,
+    #[serde(default)]
+    pub nameservers: Vec<String>,
+}
+
+/// A record's value, apart from its type and name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsRecordValue {
+    pub content: String,
+    pub priority: Option<u16>,
+    /// Seconds, or 1 for the provider's automatic TTL.
+    pub ttl: Option<u32>,
+    /// Whether traffic goes through the DNS host's proxy.
+    pub proxied: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsRecord {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    #[serde(flatten)]
+    pub value: DnsRecordValue,
+}
+
+/// `GET .../dns_records`. `provider` is `smbcloud` for a name bought through
+/// smbCloud Domains, else the DNS host smbCloud is connected to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsRecordList {
+    pub provider: String,
+    pub zone: DnsZone,
+    pub records: Vec<DnsRecord>,
+}
+
+/// One record of a set: what it is now and what it becomes. `action` is
+/// `create`, `update` or `unchanged`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsRecordChange {
+    pub action: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub name: String,
+    pub before: Option<DnsRecordValue>,
+    pub after: DnsRecordValue,
+}
+
+/// `PUT .../dns_records`. Nothing is ever deleted by a set. `changes` and
+/// `warnings` are empty for a bought name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DnsRecordResult {
+    pub provider: String,
+    pub zone: DnsZone,
+    pub records: Vec<DnsRecord>,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub created: u32,
+    #[serde(default)]
+    pub updated: u32,
+    #[serde(default)]
+    pub unchanged: u32,
+    #[serde(default)]
+    pub changes: Vec<DnsRecordChange>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+/// A team's saved Cloudflare sign-in. Tokens are never returned.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudflareConnection {
+    #[serde(default)]
+    pub accounts: Vec<CloudflareAccount>,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    /// Cloudflare no longer accepts the sign-in.
+    pub broken: bool,
+    pub connected_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudflareAccount {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudflareConnectionState {
+    /// Whether teams can connect Cloudflare right now.
+    pub available: bool,
+    pub connection: Option<CloudflareConnection>,
+}
+
 /// A service that asks for a record to prove a domain is yours.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteVerificationProvider {
@@ -157,6 +252,23 @@ mod tests {
             serde_json::to_string(&RegistrationState::Active).unwrap(),
             "4"
         );
+    }
+
+    #[test]
+    fn dns_answers_read_both_providers() {
+        let bought = r#"{"provider":"smbcloud","zone":{"id":"z","name":"example.com","nameservers":["a.example.net"]},
+            "records":[{"id":"r","type":"MX","name":"example.com","content":"mail.example.net","ttl":1,"priority":10}],
+            "created":0,"updated":1,"unchanged":0,"dry_run":false}"#;
+        let result: DnsRecordResult = serde_json::from_str(bought).unwrap();
+        assert_eq!(result.records[0].value.priority, Some(10));
+        assert!(result.changes.is_empty());
+
+        let connected = r#"{"provider":"cloudflare","zone":{"name":"example.com","nameservers":[]},
+            "dry_run":true,"created":1,"updated":0,"unchanged":0,"deleted":0,"warnings":[],"records":[],
+            "changes":[{"action":"create","type":"A","name":"example.com","before":null,
+            "after":{"content":"192.0.2.1","ttl":1,"proxied":false}}]}"#;
+        let result: DnsRecordResult = serde_json::from_str(connected).unwrap();
+        assert_eq!(result.changes[0].after.proxied, Some(false));
     }
 
     #[test]

@@ -412,11 +412,29 @@ struct DomainsShowArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsDnsListArgs {
+    /// The purchase id of a domain bought through smbCloud. Or pass `domain`.
+    id: Option<String>,
+    /// A project's verified domain, such as example.com.
+    domain: Option<String>,
+    /// The project of `domain`. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainsDnsSetArgs {
-    /// The purchase id of the registered domain.
-    id: String,
+    /// The purchase id of a domain bought through smbCloud. Or pass `domain`.
+    id: Option<String>,
+    /// A project's verified domain, such as example.com.
+    domain: Option<String>,
+    /// The project of `domain`. Defaults to the selected project.
+    project_id: Option<String>,
     /// Records to make exist, at most 50.
     records: Vec<crate::domains::DnsRecordInput>,
+    /// Report what would change and write nothing. Needs `domain`, and is not
+    /// available for bought domains.
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -940,6 +958,9 @@ struct AppDomainAddArgs {
     /// On an apex, also add `www.<apex>` redirecting to it.
     #[serde(default)]
     with_www_redirect: bool,
+    /// Also write the DNS record in the team's connected Cloudflare zone.
+    #[serde(default)]
+    publish_dns: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -948,6 +969,17 @@ struct AppDomainIdArgs {
     frontend_app_id: String,
     /// The domain id, from `app_domain_list`.
     domain_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainVerifyArgs {
+    /// The frontend app the domain belongs to.
+    frontend_app_id: String,
+    /// The domain id, from `app_domain_list`.
+    domain_id: i64,
+    /// First write the DNS record in the team's connected Cloudflare zone.
+    #[serde(default)]
+    publish_dns: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1795,27 +1827,42 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "List the DNS zone of a domain bought through smbCloud Domains: its \
-                       nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
-                       domain must be registered.",
+        description = "List DNS records as JSON. Pass `domain` (and `project_id`) for a \
+                       project's verified domain, on a zone smbCloud holds or the team's \
+                       connected Cloudflare; or `id` for a domain bought through smbCloud.",
         annotations(title = "List DNS Records", read_only_hint = true)
     )]
     async fn domains_dns_list(
         &self,
-        Parameters(args): Parameters<DomainsShowArgs>,
+        Parameters(args): Parameters<DomainsDnsListArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let zone = crate::domains::dns_list(self.environment, &token, &args.id)
-            .await
-            .map_err(to_error_data)?;
-        json_result(&zone)
+        match (args.id, args.domain) {
+            (Some(id), None) => {
+                let zone = crate::domains::dns_list(self.environment, &token, &id)
+                    .await
+                    .map_err(to_error_data)?;
+                json_result(&zone)
+            }
+            (None, Some(domain)) => {
+                let project = crate::flags::project_id(self.environment, args.project_id)
+                    .map_err(to_error_data)?;
+                let list =
+                    crate::domains_dns::list_records(self.environment, &token, &project, &domain)
+                        .await
+                        .map_err(to_error_data)?;
+                json_result(&list)
+            }
+            _ => Err(invalid_request("Pass `domain` or `id`, not both.")),
+        }
     }
 
     #[tool(
-        description = "Make DNS records exist on a domain bought through smbCloud Domains: \
-                       creates what is missing and updates what differs, deletes nothing. \
-                       `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
-                       Changes live traffic. Returns the zone and the records as JSON.",
+        description = "Make DNS records exist: creates what is missing and updates what \
+                       differs, deletes nothing. Pass `domain` (and `project_id`) for a \
+                       project's verified domain, or `id` for a bought one. `name` is \
+                       relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. Changes live \
+                       traffic, so call with `dry_run` first and show the user the changes.",
         annotations(
             title = "Set DNS Records",
             read_only_hint = false,
@@ -1827,10 +1874,52 @@ impl SmbMcpServer {
         Parameters(args): Parameters<DomainsDnsSetArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let zone = crate::domains::dns_set(self.environment, &token, &args.id, &args.records)
+        match (args.id, args.domain) {
+            (Some(id), None) => {
+                // The purchase's own endpoint cannot say what it would do.
+                if args.dry_run {
+                    return Err(invalid_request("`dry_run` needs `domain`, not `id`."));
+                }
+                let zone = crate::domains::dns_set(self.environment, &token, &id, &args.records)
+                    .await
+                    .map_err(to_error_data)?;
+                json_result(&zone)
+            }
+            (None, Some(domain)) => {
+                let project = crate::flags::project_id(self.environment, args.project_id)
+                    .map_err(to_error_data)?;
+                let result = crate::domains_dns::set_records(
+                    self.environment,
+                    &token,
+                    &project,
+                    &domain,
+                    &args.records,
+                    args.dry_run,
+                )
+                .await
+                .map_err(to_error_data)?;
+                json_result(&result)
+            }
+            _ => Err(invalid_request("Pass `domain` or `id`, not both.")),
+        }
+    }
+
+    #[tool(
+        description = "Show whether a team is connected to Cloudflare, and to which accounts. \
+                       Connecting happens in the console, on the Integrations page.",
+        annotations(title = "Show Cloudflare Connection", read_only_hint = true)
+    )]
+    async fn cloudflare_connection_show(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let state = crate::domains_dns::connection(self.environment, &token, tenant)
             .await
             .map_err(to_error_data)?;
-        json_result(&zone)
+        json_result(&state)
     }
 
     #[tool(
@@ -3021,7 +3110,8 @@ impl SmbMcpServer {
         description = "Serve a frontend app on a custom domain. The name must be a domain the \
                        app's project has verified, or a subdomain of one. For a domain bought \
                        through smbCloud Domains the DNS record is written for you; otherwise \
-                       create the `required_record` it returns. HTTPS follows once DNS \
+                       create the `required_record` it returns, or pass `publish_dns` to write it \
+                       in the team's connected Cloudflare zone. HTTPS follows once DNS \
                        verifies. Changes live traffic. Returns the domain list as JSON.",
         annotations(
             title = "Add App Domain",
@@ -3044,23 +3134,70 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&listed)
+        if !args.publish_dns {
+            return json_result(&listed);
+        }
+        // The names just added that still wait for a record.
+        let wanted = args.name.trim().trim_end_matches('.').to_ascii_lowercase();
+        let added: Vec<i64> = listed["domains"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|domain| {
+                let name = domain["name"].as_str().unwrap_or_default();
+                domain["dns_writable"] == true
+                    && domain["status"] == "invalid_configuration"
+                    && (name == wanted
+                        || (args.with_www_redirect && name == format!("www.{wanted}")))
+            })
+            .filter_map(|domain| domain["id"].as_i64())
+            .collect();
+        let token = self.access_token()?;
+        let mut latest = listed;
+        for domain_id in added {
+            latest = crate::domains_dns::publish_app_domain_dns(
+                self.environment,
+                &token,
+                &args.frontend_app_id,
+                domain_id,
+            )
+            .await
+            .map_err(|error| {
+                to_error_data(format!(
+                    "The domain was added, but its DNS record was not written: {error}"
+                ))
+            })?;
+        }
+        json_result(&latest)
     }
 
     #[tool(
-        description = "Recheck a custom domain's DNS now, after creating its record. Returns \
-                       the domain list as JSON.",
+        description = "Recheck a custom domain's DNS now, after creating its record. With \
+                       `publish_dns`, first write that record in the team's connected \
+                       Cloudflare zone, DNS only. Returns the domain list as JSON.",
         annotations(
             title = "Verify App Domain",
             read_only_hint = false,
-            destructive_hint = false
+            destructive_hint = true
         )
     )]
     async fn app_domain_verify(
         &self,
-        Parameters(args): Parameters<AppDomainIdArgs>,
+        Parameters(args): Parameters<AppDomainVerifyArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
+        if args.publish_dns {
+            // Writing the record rechecks the domain too.
+            let listed = crate::domains_dns::publish_app_domain_dns(
+                self.environment,
+                &token,
+                &args.frontend_app_id,
+                args.domain_id,
+            )
+            .await
+            .map_err(to_error_data)?;
+            return json_result(&listed);
+        }
         let listed = verify_app_domain(
             self.environment,
             client(),
@@ -3527,6 +3664,7 @@ mod tests {
             "domains_show",
             "domains_dns_list",
             "domains_dns_set",
+            "cloudflare_connection_show",
             "domain_add",
             "domain_verify",
             "domains_site_verifications_list",
@@ -3748,11 +3886,12 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 29] = [
+        const READ_ONLY: [&str; 30] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "auth_sending_show",
+            "cloudflare_connection_show",
             "deploy_plan",
             "deployment_show",
             "deployments",
