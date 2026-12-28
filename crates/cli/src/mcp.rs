@@ -1828,8 +1828,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "List DNS records as JSON. Pass `domain` (and `project_id`) for a \
-                       project's verified domain, on a zone smbCloud holds or the team's \
-                       connected Cloudflare; or `id` for a domain bought through smbCloud.",
+                       project's verified domain, on a zone smbCloud holds or at the team's \
+                       connected Cloudflare or Namecheap; or `id` for a domain bought through smbCloud.",
         annotations(title = "List DNS Records", read_only_hint = true)
     )]
     async fn domains_dns_list(
@@ -1917,6 +1917,25 @@ impl SmbMcpServer {
         let tenant =
             crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
         let state = crate::domains_dns::connection(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&state)
+    }
+
+    #[tool(
+        description = "Show whether a team saved a Namecheap API login, and the address to \
+                       whitelist there. Saving one happens in the console, on the Integrations \
+                       page.",
+        annotations(title = "Show Namecheap Connection", read_only_hint = true)
+    )]
+    async fn namecheap_connection_show(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let state = crate::domains_dns::namecheap_connection(self.environment, &token, tenant)
             .await
             .map_err(to_error_data)?;
         json_result(&state)
@@ -3673,6 +3692,7 @@ mod tests {
             "domains_dns_list",
             "domains_dns_set",
             "cloudflare_connection_show",
+            "namecheap_connection_show",
             "domain_add",
             "domain_verify",
             "domains_site_verifications_list",
@@ -3894,7 +3914,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 30] = [
+        const READ_ONLY: [&str; 31] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -3919,6 +3939,7 @@ mod tests {
             "mail_message_show",
             "mail_show",
             "me",
+            "namecheap_connection_show",
             "payment_method_list",
             "project_list",
             "project_show",
