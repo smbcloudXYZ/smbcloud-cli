@@ -2,6 +2,7 @@
 //! connection. The same calls back the MCP tools.
 
 use crate::{
+    ci,
     cli::CommandResult,
     client,
     domains::{project_domain, project_domains_url, tenant_id, DnsRecordInput},
@@ -71,7 +72,7 @@ pub struct SetArgs {
     proxied: Option<bool>,
     #[clap(
         long,
-        conflicts_with_all = ["kind", "content", "priority", "ttl", "proxied"],
+        conflicts_with_all = ["kind", "name", "content", "priority", "ttl", "proxied"],
         help = "A JSON array of records: type, name, content, and optionally priority, ttl, proxied."
     )]
     file: Option<PathBuf>,
@@ -234,7 +235,8 @@ fn confirm(yes: bool) -> Result<bool> {
     if yes {
         return Ok(true);
     }
-    if !std::io::stdin().is_terminal() {
+    // A CI runner can hand out a terminal that nobody is watching.
+    if ci::is_ci() || !std::io::stdin().is_terminal() {
         return Err(anyhow!("This writes live DNS. Pass --yes to confirm."));
     }
     Ok(dialoguer::Confirm::new()
@@ -314,9 +316,11 @@ pub(crate) async fn process_cloudflare(
     match command {
         CloudflareCommands::Connect => {
             println!("Connect Cloudflare for your team here:\n{INTEGRATIONS_URL}");
-            if std::io::stdout().is_terminal() {
-                // The address is printed, so a missing browser is not an error.
-                let _ = open::that(INTEGRATIONS_URL);
+            if !ci::is_ci() && std::io::stdout().is_terminal() {
+                // The address is printed, so a missing browser is not fatal.
+                if let Err(error) = open::that(INTEGRATIONS_URL) {
+                    println!("Could not open a browser ({error}). Open the address above.");
+                }
             }
             Ok(done("Then check with `smb domains cloudflare status`."))
         }
@@ -391,5 +395,7 @@ mod tests {
         assert!(set_args(&[]).is_err());
         assert!(set_args(&["--type", "A"]).is_err());
         assert!(set_args(&["--file", "r.json", "--content", "x"]).is_err());
+        assert!(set_args(&["--file", "r.json", "--name", "www"]).is_err());
+        assert!(set_args(&["--file", "r.json"]).is_ok());
     }
 }
