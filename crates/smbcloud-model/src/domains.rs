@@ -179,6 +179,9 @@ pub struct DnsRecordResult {
     pub warnings: Vec<String>,
 }
 
+/// `SavedDnsLogin::provider` for a Namecheap login.
+pub const NAMECHEAP_PROVIDER: i32 = 0;
+
 /// A saved login at a DNS host. The key is only ever returned masked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedDnsLogin {
@@ -191,6 +194,7 @@ pub struct SavedDnsLogin {
 /// `GET /v1/tenants/:id/dns_credentials`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DnsLoginList {
+    #[serde(default)]
     pub credentials: Vec<SavedDnsLogin>,
     /// The address to whitelist in the Namecheap API settings.
     pub namecheap_client_ip: Option<String>,
@@ -209,7 +213,7 @@ impl From<DnsLoginList> for NamecheapConnectionState {
             connection: list
                 .credentials
                 .into_iter()
-                .find(|login| login.provider == 0),
+                .find(|login| login.provider == NAMECHEAP_PROVIDER),
             client_ip: list.namecheap_client_ip,
         }
     }
