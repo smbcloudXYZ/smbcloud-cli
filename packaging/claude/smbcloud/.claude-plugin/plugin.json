@@ -2,7 +2,7 @@
   "name": "smbcloud",
   "displayName": "smbCloud",
   "version": "1.9.0",
-  "description": "Work with your smbCloud account from a conversation with Claude. That means reading and sending email from your smbCloud Mail inboxes, searching the web, and adding the record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud. Signs in with your smbCloud account.",
+  "description": "Work with your smbCloud account from a conversation with Claude. Look up your teams, projects, Auth apps, deployments, domains and DNS records (read-only), read and send email from your smbCloud Mail inboxes, search the web, and add the record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud. Signs in with your smbCloud account.",
   "author": {
     "name": "smbCloud",
     "url": "https://smbcloud.xyz"
@@ -13,11 +13,15 @@
   "keywords": [
     "smbcloud",
     "cloud",
+    "auth",
+    "authentication",
+    "domains",
+    "dns",
+    "deploy",
+    "hosting",
     "email",
     "mail",
-    "inbox",
-    "domains",
-    "dns"
+    "inbox"
   ],
   "privacyPolicyUrl": "https://smbcloud.xyz/privacy-policy",
   "icon": "./.claude-plugin/icon.png"

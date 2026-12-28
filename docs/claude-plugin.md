@@ -3,18 +3,20 @@
 smbCloud ships a plugin for Claude's plugin directory. It adds the hosted
 smbCloud MCP server to Claude (claude.ai chat, Cowork, and Claude Code) so a
 user can work with their smbCloud account in a conversation. Today that means
-reading and sending mail from their smbCloud Mail inboxes, running web
-searches, and adding site-verification records on domains bought through
-smbCloud. The same plugin is listed in OpenAI's directory; see
+looking up their teams, projects, Auth apps, deployments, domains and DNS
+records (read-only), reading and sending mail from their smbCloud Mail inboxes,
+running web searches, and adding site-verification records on domains bought
+through smbCloud. The same plugin is listed in OpenAI's directory; see
 [One plugin, two directories](./openai-plugin.md#one-plugin-two-directories).
 
 Claude approved the first version in December 2026. It is listed in
 [Claude's plugin directory](https://claude.ai/customize/plugins/id/bd0515d8-8890-41d2-a683-9f4eebbd6834%40anthropic-plugin-directory?via=directory).
 
-The plugin is separate from `smb --mcp`. The hosted server exposes the mail and
-web search tools for now and signs users in with OAuth. The full tool set (projects,
-deployments, tenants, Auth apps) stays in the local `smb --mcp` server, which
-needs the CLI installed and only works in Claude Code. See [MCP Server](./mcp.md).
+The plugin is separate from `smb --mcp`. The hosted server exposes mail, web search,
+site verification and read-only account tools (teams, projects, Auth apps, deployable apps,
+deployments, the Deploy plan, domains and DNS records), and signs users in with OAuth.
+Deploying and changing those things stays in the local `smb --mcp` server, which needs the
+CLI installed and only works in Claude Code. See [MCP Server](./mcp.md).
 
 ## Layout
 
@@ -49,6 +51,10 @@ that changes the plugin must go through the Makefile.
 There is no release workflow. The directory tracks a branch of this repository
 (`main`) and scans the newest commit on it. Merging a release into `main`
 publishes the new plugin version, after the directory's own scan and review.
+
+The portal keeps some listing values it saved earlier, so check them after a release:
+keywords edited in `plugin.json` may need editing in the portal too. Categories are not a
+`plugin.json` field.
 
 ## First submission
 

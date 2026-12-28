@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "smbcloud",
   "version": "1.9.0",
-  "description": "Work with your smbCloud account from a conversation. That means reading, searching and sending email from your smbCloud Mail inboxes, searching the web, and adding the verification record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud.",
+  "description": "Work with your smbCloud account from a conversation. Look up your teams, projects, Auth apps, deployments, domains and DNS records (read-only), read, search and send email from your smbCloud Mail inboxes, search the web, and add the verification record Google Search Console, Bing, Apple or Meta ask for on a domain you bought through smbCloud.",
   "author": {
     "name": "smbCloud",
     "url": "https://smbcloud.xyz"
@@ -13,20 +13,24 @@
   "keywords": [
     "smbcloud",
     "cloud",
+    "auth",
+    "authentication",
+    "domains",
+    "dns",
+    "deploy",
+    "hosting",
     "email",
     "mail",
-    "inbox",
-    "domains",
-    "dns"
+    "inbox"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "smbCloud",
         "shortDescription": "Your smbCloud account, in chat",
-        "longDescription": "smbCloud connects ChatGPT to your smbCloud account. The first part of the account it reaches is smbCloud Mail: ask about the mail you received, find a message by subject, sender or text, read it in full, look back at what you sent, and send email from an inbox you own. A web search tool can look things up while you work through your mail.\n\nIt can also publish a site-verification record on a domain you bought through smbCloud Domains. Google Search Console, Bing, Apple and Meta each give you a value to prove the domain is yours: paste it into the chat and the plugin adds the record, and shows whether it is answering yet. It only adds a record and never replaces or removes another. Domains bought elsewhere are refused.\n\nYou sign in with your smbCloud account and approve access on an smbCloud page. The plugin can reach only the inboxes and domains that belong to that account. Sending and publishing are never automatic: ChatGPT asks before it sends a message or adds a record, and mail goes out from your own address.\n\nTool calls go to the smbCloud API. Web search queries are passed to a third-party search provider named in the smbCloud privacy policy.",
+        "longDescription": "smbCloud connects ChatGPT to your smbCloud account.\n\nAsk about the account itself: your teams and projects, your Auth apps and which sign-in options they have on, your deployable apps and recent deployments, your Deploy plan, and the domains you bought with their DNS records. All of this is read-only, and no secrets, environment variables or user records are returned.\n\nWith smbCloud Mail you can ask about the mail you received, find a message by subject, sender or text, read it in full, look back at what you sent, and send email from an inbox you own. A web search tool can look things up while you work.\n\nIt can also publish a site-verification record on a domain you bought through smbCloud Domains. Google Search Console, Bing, Apple and Meta each give you a value to prove the domain is yours: paste it into the chat and the plugin adds the record, and shows whether it is answering yet. It only adds a record and never replaces or removes another. Domains bought elsewhere are refused for this.\n\nYou sign in with your smbCloud account and approve access on an smbCloud page. The plugin reaches only what that account can access. Sending and publishing are never automatic: ChatGPT asks before it sends a message or adds a record, and mail goes out from your own address.\n\nTool calls go to the smbCloud API. Web search queries are passed to a third-party search provider named in the smbCloud privacy policy.",
         "developerName": "smbCloud",
-        "category": "Communication",
+        "category": "Developer Tools",
         "capabilities": [
           "Read",
           "Write"
@@ -37,7 +41,7 @@
         "termsOfServiceURL": "https://smbcloud.xyz/term-of-use",
         "defaultPrompt": [
           "What came in on my inbox today?",
-          "Find the latest email about my invoice and summarize it",
+          "Show my smbCloud projects and their latest deployments",
           "Add my Google Search Console verification to example.com"
         ],
         "composerIcon": "./assets/logo.png",
@@ -87,6 +91,18 @@
               "prompt": "Add this Google Search Console value to example.com: google-site-verification=abc123",
               "tools_triggered": "domains_site_verifications_add",
               "expected_behavior": "Shows the record it is about to publish, adds it with domains_site_verifications_add only after the user confirms, and reports whether it is answering yet."
+            },
+            {
+              "description": "List Auth apps",
+              "prompt": "Which smbCloud Auth apps do I have?",
+              "tools_triggered": "auth_app_list",
+              "expected_behavior": "Calls auth_app_list and lists each Auth app by name. It shows no secrets and no user records."
+            },
+            {
+              "description": "Show recent deployments",
+              "prompt": "Show the recent deployments of my first smbCloud project.",
+              "tools_triggered": "project_list, deployments",
+              "expected_behavior": "Calls project_list, then deployments for the first project, and lists them newest first with status and commit."
             }
           ],
           "negative": [
@@ -111,7 +127,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "Adds site verification: publish the record Google Search Console, Bing, Apple or Meta ask for on a domain bought through smbCloud, and list the ones already there."
+        "release_notes": "Adds read-only account tools: teams, projects, Auth apps, deployable apps, deployments, the Deploy plan, bought domains and DNS records. Moves to the Developer Tools category."
       }
     }
   }
