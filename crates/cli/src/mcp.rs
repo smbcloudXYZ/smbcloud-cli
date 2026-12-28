@@ -1829,7 +1829,7 @@ impl SmbMcpServer {
     #[tool(
         description = "List DNS records as JSON. Pass `domain` (and `project_id`) for a \
                        project's verified domain, on a zone smbCloud holds or at the team's \
-                       connected Cloudflare or Namecheap; or `id` for a domain bought through smbCloud.",
+                       connected Cloudflare, Namecheap or GoDaddy; or `id` for a domain bought through smbCloud.",
         annotations(title = "List DNS Records", read_only_hint = true)
     )]
     async fn domains_dns_list(
@@ -1936,6 +1936,24 @@ impl SmbMcpServer {
         let tenant =
             crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
         let state = crate::domains_dns::namecheap_connection(self.environment, &token, tenant)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&state)
+    }
+
+    #[tool(
+        description = "Show whether a team saved a GoDaddy API key. Saving one happens in the \
+                       console, on the Integrations page.",
+        annotations(title = "Show GoDaddy Connection", read_only_hint = true)
+    )]
+    async fn godaddy_connection_show(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let state = crate::domains_dns::godaddy_connection(self.environment, &token, tenant)
             .await
             .map_err(to_error_data)?;
         json_result(&state)
@@ -3693,6 +3711,7 @@ mod tests {
             "domains_dns_set",
             "cloudflare_connection_show",
             "namecheap_connection_show",
+            "godaddy_connection_show",
             "domain_add",
             "domain_verify",
             "domains_site_verifications_list",
@@ -3914,7 +3933,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 31] = [
+        const READ_ONLY: [&str; 32] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -3933,6 +3952,7 @@ mod tests {
             "flags_list",
             "frontend_app_list",
             "frontend_app_show",
+            "godaddy_connection_show",
             "gresiq_app_list",
             "mail_list",
             "mail_message_list",
