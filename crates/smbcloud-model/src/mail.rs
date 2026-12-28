@@ -43,6 +43,37 @@ impl Display for MailMessageStatus {
     }
 }
 
+/// A Mail app as `GET /v1/mailx/mail_apps` lists it, cut down to what
+/// sending needs: the inboxes this login may send from.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailxApp {
+    #[serde(default)]
+    pub inboxes: Vec<MailxInbox>,
+}
+
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailxInbox {
+    pub id: String,
+    pub mail_app_id: String,
+    pub sender_email: String,
+}
+
+/// A plain-text message sent from an inbox. `to_email` is comma-separated.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailInboxMessage {
+    pub to_email: String,
+    pub subject: Option<String>,
+    pub body_text: String,
+}
+
+/// What the API answers once an inbox message has been handed over.
+#[derive(Deserialize, Serialize, Debug, Clone)]
+pub struct MailInboxSendReceipt {
+    pub message_id: String,
+    pub to_emails: Vec<String>,
+    pub sent_at: String,
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct MailApp {
     // UUIDs, not sequence numbers. The API moved mail_apps, mail_inboxes and

@@ -239,7 +239,7 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
         DeploymentPayload {
             commit_hash: deploy_ref.clone(),
             status: DeploymentStatus::Started,
-            frontend_app_id: config.project.frontend_app_id.clone(),
+            frontend_app_id: config.project.deploy_app_id(),
         },
     )
     .await
@@ -420,7 +420,7 @@ pub async fn process_deploy_astro_ssr(env: Environment, config: Config) -> Resul
             DeploymentPayload {
                 commit_hash: deploy_ref,
                 status: DeploymentStatus::Done,
-                frontend_app_id: config.project.frontend_app_id.clone(),
+                frontend_app_id: config.project.deploy_app_id(),
             },
         )
         .await

@@ -1,6 +1,6 @@
 ---
 name: smbcloud-cli-release
-description: Use when building, packaging, or releasing smbCloud CLI binaries through npm, PyPI, or GitHub Actions CI/CD. Covers the Rust binary release source of truth, the npm wrapper and platform packages, the PyPI `maturin` package under `packaging/pypi/smbcloud-cli/`, local publishing with `uv tool install maturin`, and fixes to `.github/workflows/release-npm.yml` or `.github/workflows/release-pypi.yml`.
+description: Use when building, packaging, or releasing smbCloud CLI binaries through npm, PyPI, or GitHub Actions CI/CD. Covers the Rust binary release source of truth, the npm wrapper and platform packages, the PyPI `maturin` package under `packaging/pypi/smbcloud-cli/`, local publishing with `uv tool install maturin`, and fixes to `.github/workflows/release-npm.yml` or `.github/workflows/release-pypi.yml`. Also use when asked whether a release is done, finished or complete, or what is left after tagging, including the manual OpenAI plugin upload.
 ---
 
 # smbcloud CLI Release
@@ -13,6 +13,7 @@ Use this skill when work touches any part of the smbCloud CLI distribution flow:
 - GitHub Actions PyPI release automation
 - Rust binary packaging into npm platform packages or PyPI wheels
 - release failures caused by macOS cross-compilation, missing package metadata, npm 2FA, or PyPI trusted publishing setup
+- checking that a release is finished (see Definition of done)
 
 ## Source of truth
 
@@ -115,6 +116,7 @@ intended change.
    monorepo tag. Name the CLI version in the notes.
 7. Delete the release branch (local and remote, if auto-delete has not already):
    `git branch -d release/v<version> && git push origin --delete release/v<version>`.
+8. Go through [Definition of done](#definition-of-done).
 
 ### Patch release
 
@@ -134,6 +136,7 @@ into `main` or tag before the pull request into `development` has merged.
 5. Sync `main` and tag as in steps 5 and 6 of the minor or major flow: merge that merge
    commit into `main` with `--no-ff`, push `main`, then tag the `main` merge commit.
 6. Delete the release branch.
+7. Go through [Definition of done](#definition-of-done).
 
 Do not open a pull request with `main` or `development` as its head. The repo deletes head
 branches on merge, and a PR from a long-lived branch risks deleting it.
@@ -155,6 +158,48 @@ The peeled `^{}` ref is the one that must match the intended release commit, whi
 `main` merge commit.
 
 The `release-crate.yml` orchestrator triggers on `push.tags: "v*.*.*"`, so the force-push will re-trigger the full release chain.
+
+## Definition of done
+
+Pushing the tag starts a release; it does not finish it. A release is done when both of
+these hold:
+
+1. The release workflows the tag triggered are green.
+2. The OpenAI plugin is handled, either because there is nothing to upload or because the
+   upload issue is complete.
+
+### OpenAI plugin: the manual step
+
+OpenAI has no upload API, so CI cannot do this part. When the listing changed,
+`release-github.yml` opens an "Upload OpenAI plugin <tag>" issue with the ZIP link, the
+changed files and a checklist
+([#238](https://github.com/smbcloudXYZ/smbcloud-cli/issues/238) is an example). Look for
+it after the GitHub release job finishes:
+
+```sh
+gh issue list --repo smbcloudXYZ/smbcloud-cli --state open \
+  --search '"Upload OpenAI plugin" in:title'
+```
+
+There is nothing to upload when the release job succeeded, it opened no issue for this
+tag, and no older upload issue is still open. A failed job can leave the issue unopened.
+
+The upload needs a person signed in at <https://platform.openai.com/plugins>. Do not tick
+a box or close the issue without their confirmation. The steps, from the issue's
+checklist:
+
+1. Upload the ZIP (**Upload plugin to make changes**).
+2. Fix any Metadata & Skills findings.
+3. Submit for review and answer the attestations.
+4. After approval, press **Publish plugin**, install it and make one call.
+
+Close the issue after step 4. Approval alone does not publish, and review takes days, so
+until then report the release as published with the OpenAI upload pending, and link the
+issue.
+
+If a newer release opens another upload issue before an older one is finished, upload
+only the newest ZIP and close the older issue as not planned, with a comment such as
+"Superseded by #<newer>". See `docs/openai-plugin.md` for the portal details.
 
 ## Release model
 

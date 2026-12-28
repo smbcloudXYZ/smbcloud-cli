@@ -9,54 +9,38 @@ pub(crate) fn build_deploy_repos_url(env: Environment, client: (&SmbClient, &str
     url_builder.build()
 }
 
-pub(crate) fn build_frontend_apps_url(env: Environment, client: (&SmbClient, &str)) -> String {
+pub(crate) fn build_apps_url(env: Environment, client: (&SmbClient, &str)) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
+    url_builder.add_route("v1/apps");
     url_builder.build()
 }
 
-pub(crate) fn build_frontend_apps_by_project_url(
+pub(crate) fn build_apps_by_project_url(
     env: Environment,
     client: (&SmbClient, &str),
     project_id: i32,
 ) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
+    url_builder.add_route("v1/apps");
     url_builder.add_param("project_id", &project_id.to_string());
     url_builder.build()
 }
 
-pub(crate) fn build_frontend_app_url(
-    env: Environment,
-    client: (&SmbClient, &str),
-    frontend_app_id: &str,
-) -> String {
+pub(crate) fn build_app_url(env: Environment, client: (&SmbClient, &str), app_id: &str) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
-    url_builder.add_route(frontend_app_id);
+    url_builder.add_route("v1/apps");
+    url_builder.add_route(app_id);
     url_builder.build()
 }
 
-pub(crate) fn build_frontend_app_update_deploy_config_url(
+pub(crate) fn build_app_update_deploy_config_url(
     env: Environment,
     client: (&SmbClient, &str),
-    frontend_app_id: &str,
+    app_id: &str,
 ) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
-    url_builder.add_route(frontend_app_id);
-    url_builder.build()
-}
-
-pub(crate) fn build_frontend_app_deploy_config_url(
-    env: Environment,
-    client: (&SmbClient, &str),
-    frontend_app_id: &str,
-) -> String {
-    let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
-    url_builder.add_route(frontend_app_id);
-    url_builder.add_route("deploy_config");
+    url_builder.add_route("v1/apps");
+    url_builder.add_route(app_id);
     url_builder.build()
 }
 
@@ -145,17 +129,17 @@ pub(crate) fn build_project_deployment(
     url_builder.build()
 }
 
-/// `/v1/frontend_apps/:id/domains`, plus `/:domain_id` and an optional action.
-pub(crate) fn build_frontend_app_domains_url(
+/// `/v1/apps/:id/domains`, plus `/:domain_id` and an optional action.
+pub(crate) fn build_app_domains_url(
     env: Environment,
     client: (&SmbClient, &str),
-    frontend_app_id: &str,
+    app_id: &str,
     domain_id: Option<i64>,
     action: Option<&str>,
 ) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
-    url_builder.add_route(frontend_app_id);
+    url_builder.add_route("v1/apps");
+    url_builder.add_route(app_id);
     url_builder.add_route("domains");
     if let Some(domain_id) = domain_id {
         url_builder.add_route(&domain_id.to_string());
@@ -166,7 +150,7 @@ pub(crate) fn build_frontend_app_domains_url(
     url_builder.build()
 }
 
-/// `/v1/frontend_apps/:id/env_vars`, plus an optional `/:key`.
+/// `/v1/apps/:id/env_vars`, plus an optional `/:key`.
 pub(crate) fn build_app_env_vars_url(
     env: Environment,
     client: (&SmbClient, &str),
@@ -174,7 +158,7 @@ pub(crate) fn build_app_env_vars_url(
     key: Option<&str>,
 ) -> String {
     let mut url_builder = smb_base_url_builder(env, client);
-    url_builder.add_route("v1/frontend_apps");
+    url_builder.add_route("v1/apps");
     url_builder.add_route(app_id);
     url_builder.add_route("env_vars");
     if let Some(key) = key {
@@ -188,12 +172,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn apps_are_addressed_by_their_new_route() {
+        let client = (&SmbClient::Cli, "secret");
+        let production = Environment::Production;
+        for url in [
+            build_apps_url(production, client),
+            build_app_url(production, client, "abc"),
+            build_app_deploy_config_url(production, client, "abc"),
+            build_app_domains_url(production, client, "abc", None, None),
+            build_app_env_vars_url(production, client, "abc", None),
+        ] {
+            assert!(url.contains("/v1/apps"), "{url}");
+        }
+    }
+
+    #[test]
     fn the_project_filter_joins_the_existing_query_string() {
-        let url = build_frontend_apps_by_project_url(
-            Environment::Production,
-            (&SmbClient::Cli, "secret"),
-            1412,
-        );
+        let url =
+            build_apps_by_project_url(Environment::Production, (&SmbClient::Cli, "secret"), 1412);
         assert_eq!(url.matches('?').count(), 1, "{url}");
         assert!(url.contains("project_id=1412"), "{url}");
         assert!(

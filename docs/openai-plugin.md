@@ -1,17 +1,17 @@
 # OpenAI plugin (ChatGPT and Codex)
 
 smbCloud ships a plugin for OpenAI's plugin directory, which ChatGPT and Codex
-share. It is listed as **smbCloud** in the Communication category and bundles
+share. It is listed as **smbCloud** and bundles
 the hosted MCP server at `https://api.smbcloud.xyz/v1/mcp`, with OAuth sign-in.
-Today the server covers the user's smbCloud Mail inboxes, web search, and
-site-verification records on domains bought through smbCloud.
+The server covers the user's smbCloud Mail inboxes, web search, site-verification records on
+domains bought through smbCloud, and read-only account tools for teams, projects, Auth apps,
+deployable apps, deployments, the Deploy plan, bought domains and DNS records. The listing was
+in the Communication category while most tools were Mail. The next upload moves it to
+Developer Tools.
 
 OpenAI approved the first version in November 2026. The listing is at
 <https://chatgpt.com/plugins/plugin_asdk_app_6b076b5ce4508191b14716204db8a61b>.
-Version 1.5.0 was submitted on 2026-12-19; until it is approved and published,
-1.2.4 is the live package. No listing version between the two was uploaded. Version 1.7.0 was never
-uploaded either: its only change was `mcp.json`, and 1.8.0 replaces it with the
-site-verification tools and their review test cases.
+Version 1.9.0 is the live package (checked 2026-12-28).
 
 It is the same plugin as the [Claude plugin](./claude-plugin.md), packaged a
 second time because OpenAI uses its own manifest fields and takes an upload
@@ -169,9 +169,8 @@ with Apps Management Write, after the organization's identity is verified:
    (prefilled from `plugin.json`), and a justification for each tool annotation.
 4. Submit for review and complete the attestations. Answer any non-blocking
    finding in the submission context; the first submission had one about the
-   category, which was Productivity then. It is Communication now because most
-   tools are Mail. Feedback arrives by
-   email.
+   category, which was Productivity then. The portal's category list has the final say
+   on the Developer Tools spelling. Feedback arrives by email.
 5. After approval, publish from the portal.
 
 ### Annotation justifications
@@ -188,3 +187,17 @@ Paste these into the portal, one per tool.
 | `list_sent_messages` | read-only, not destructive, closed world | Lists messages the user sent from their own mailbox. No writes. |
 | `send_message` | writes, destructive, open world | Sends an email from the user's mailbox. A sent email cannot be recalled, and the recipients can be any address outside smbCloud. Sends are rate limited per user. |
 | `web_search` | read-only, not destructive, open world | Searches the public web through a third-party search provider and returns titles, URLs and snippets. It writes nothing. |
+| `domains_site_verifications_list` | read-only, not destructive, open world | Reads the verification records on a domain the user bought, and whether public DNS answers yet. No writes. |
+| `domains_site_verifications_add` | writes, not destructive, open world | Publishes one verification record in public DNS. It only adds and never replaces or removes a record. |
+| `tenant_list` | read-only, not destructive, closed world | Lists the teams the user belongs to and their role. No writes. |
+| `project_list` | read-only, not destructive, closed world | Lists projects in the user's teams. No writes. |
+| `project_show` | read-only, not destructive, closed world | Reads one of the user's projects. No writes. |
+| `auth_app_list` | read-only, not destructive, closed world | Lists the Auth apps the user can access. No writes. |
+| `auth_app_show` | read-only, not destructive, closed world | Reads one Auth app's settings and user count. Returns no secrets and no user records. |
+| `frontend_app_list` | read-only, not destructive, closed world | Lists the deployable apps the user can access. No writes. |
+| `frontend_app_show` | read-only, not destructive, closed world | Reads one app and its custom domains. Returns no environment variables or deploy config. |
+| `deployments` | read-only, not destructive, closed world | Lists a project's deployments. It starts no deployment. |
+| `deployment_show` | read-only, not destructive, closed world | Reads one deployment. No writes. |
+| `deploy_plan` | read-only, not destructive, closed world | Reads a team's Deploy plan and usage. It changes no subscription. |
+| `domains_list` | read-only, not destructive, closed world | Lists domains the user's teams bought. It buys and changes nothing. |
+| `domains_dns_list` | read-only, not destructive, open world | Reads DNS records, from the registrar or the team's connected Cloudflare account. No writes. |

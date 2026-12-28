@@ -39,9 +39,9 @@ pub enum Commands {
         #[clap(long, required = true)]
         id: String,
     },
-    #[clap(about = "Send a transactional email from a verified domain.")]
+    #[clap(about = "Send an email from a verified domain, with your login or an API key.")]
     Send {
-        /// Sender address. Must sit on the domain the API key's Mail app has verified.
+        /// Sender address: one of your inboxes, or any address on the API key's domain.
         #[clap(long, required = true)]
         from: String,
         /// Recipient address. Repeat for several recipients.
@@ -69,7 +69,8 @@ pub enum Commands {
         /// instead of a second send.
         #[clap(long)]
         idempotency_key: Option<String>,
-        /// Mail app API key (`smb_mail_…`). Read from SMB_MAIL_API_KEY when omitted.
+        /// Mail app API key (`smb_mail_…`), or SMB_MAIL_API_KEY. Without one your login
+        /// sends plain text; --html, --cc, --bcc, --reply-to and --idempotency-key need it.
         #[clap(long, env = "SMB_MAIL_API_KEY", hide_env_values = true)]
         api_key: Option<String>,
     },

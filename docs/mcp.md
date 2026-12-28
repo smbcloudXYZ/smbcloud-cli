@@ -207,7 +207,7 @@ frontend apps that ship from it. `runner` is one of `node_js`, `static`, `ruby`,
 | `frontend_app_show` | `id` | A single frontend app. |
 | `frontend_app_new` | `project_id`, `name`, `source_path` (optional), `runner` (optional, default `node_js`) | The created frontend app. |
 | `deploy_repo_new` | `project_id`, `repository`, `repo_kind` (`single_app` or `monorepo`), `runner` (optional) | The created repo. A single-app repo embeds the app it creates. |
-| `deploy_config_show` | `frontend_app_id` | The app's server-side deploy config. |
+| `deploy_config_show` | `frontend_app_id` | The app's server-side deploy config. `env_var_names` lists its environment variables; their values are never returned. |
 | `deploy_config_update` | `frontend_app_id`, plus any of `runner`, `deployment_method` (`git` or `rsync`), `kind`, `source_path`, `remote_path`, `package_manager`, `pm2_app`, `port`, `output_path`, `build_command`, `install_command`, `binary_name`, `build_target`, `shared_lib_path` | The updated config. Only the fields passed change. |
 
 ### Environment variables
@@ -344,8 +344,26 @@ admin of the team and a default payment method.
 | `domains_site_verifications_add` | `name`, `service`, `value`, `record_name` (only for `txt`), `project_id` (optional) | The published record. Only adds: an existing SPF or verification record stays. Refused for names not bought through smbCloud. |
 | `domain_add` | `name`, `project_id` (optional) | Adds a domain you own elsewhere, with the proof record to publish. |
 | `domain_verify` | `name`, `project_id` (optional), `cloudflare` or `namecheap` (optional) | Proves ownership. With a provider it publishes the proof record first, using `CLOUDFLARE_API_TOKEN`, or `NAMECHEAP_API_USER` and `NAMECHEAP_API_KEY` (else the team's saved Namecheap login). |
+| `domains_dns_list` | `domain` and `project_id` (optional), or `id` of a purchase | The records. `domain` is any verified domain of the project. |
+| `domains_dns_set` | the same, plus `records` and `dry_run` (optional, with `domain` only) | What changed. Creates and updates, never deletes. **Changes live traffic.** |
+| `cloudflare_connection_show` | `tenant_id` (optional) | Whether the team is connected to Cloudflare. Connect in the console, on the Integrations page. |
+| `app_domain_add` | `frontend_app_id`, `name`, `with_www_redirect` and `publish_dns` (optional) | The app's domains. With `publish_dns` it also writes the record in the connected Cloudflare zone, DNS only, where the domain's `dns_writable` is true. |
+| `app_domain_verify` | `frontend_app_id`, `domain_id`, `publish_dns` (optional) | The app's domains, after rechecking. `publish_dns` writes the record first. |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
+
+`smbcloud` can write DNS for a name bought through smbCloud Domains, and for a
+verified domain on Cloudflare once the team is connected. The CLI equivalents:
+
+```
+smb domains cloudflare connect
+smb domains dns list example.com
+smb domains dns set example.com --type A --content 192.0.2.1 --dry-run
+smb domains dns set example.com --file records.json
+```
+
+`records.json` is an array such as
+`[{"type": "CNAME", "name": "www", "content": "host.example.net"}]`.
 
 ### Mail apps
 
@@ -365,9 +383,15 @@ A Mail app owns one domain's mail routing; it belongs to a project.
 | --- | --- | --- |
 | `mail_send` | `from`, `to`, `subject`/`html`/`text`/`cc`/`bcc`/`reply_to`/`idempotency_key` (optional; one of `html` or `text` required) | The sent message with its delivery status. |
 
-`mail_send` is the one tool that does not use the `smb login` session. The send API
-authenticates with a Mail app API key scoped to that app's verified sending domain,
-so the key has to reach the server through its environment:
+`mail_send` has two routes.
+
+**With your login** (no setup): plain text, from the sender address of one of your
+inboxes, for example `hello@example.com`. It accepts `from`, `to`, `subject` and
+`text`; the other fields are refused. This route has no retry protection, so check
+your sent mail before repeating a call that timed out.
+
+**With a Mail app API key**: every field, from any address on the app's verified
+domain. The key has to reach the server through its environment:
 
 ```json
 {
@@ -381,8 +405,7 @@ so the key has to reach the server through its environment:
 }
 ```
 
-Mint the key for your Mail app in the smbCloud console. Without it, `mail_send`
-fails with a message saying so and every other tool keeps working.
+Mint the key for your Mail app in the smbCloud console.
 
 Reuse an `idempotency_key` and the original message comes back instead of a second
 send, which is what you want when an agent retries after a timeout.
@@ -562,9 +585,7 @@ project list`, and so on. There's nothing extra to install.
 
 **Do I need to log in separately for MCP?**
 No. Log in once with `smb login` on a terminal; every interface (headless,
-`--tui`, `--mcp`) reads the same token from `~/.smb/token`. The one exception is
-`mail_send`, which needs a Mail app API key in `SMB_MAIL_API_KEY` because the send
-API authenticates per sending domain rather than per user.
+`--tui`, `--mcp`) reads the same token from `~/.smb/token`. `mail_send` uses it too, unless `SMB_MAIL_API_KEY` is set.
 
 **Can I run multiple smbCloud MCP servers for different environments?**
 Yes — register two entries with different `args` (e.g. one with `-e dev`, one

@@ -27,7 +27,7 @@ use {
         deploy::env_vars::{check_name, Import},
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
-            send::{resolve_api_key, send_email, OutboundEmail},
+            send::{send_mail, OutboundEmail},
         },
         project::crud_create::{create_workspace, write_smb_config, AppInput, RepoInput},
         token::get_smb_token::get_smb_token,
@@ -54,9 +54,10 @@ use {
         mail_message::{get_mail_message, get_mail_messages},
     },
     smbcloud_model::{
+        app::{AppCreate, AppType, DeployRepoCreate, RepoKind},
         app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
+        deploy_config::DeployConfig,
         deploy_config_update::DeployConfigUpdate,
-        frontend_app::{AppType, DeployRepoCreate, FrontendAppCreate, RepoKind},
         mail::{
             MailAppCreate, MailAppUpdate, MailInboxCreate, MailInboxUpdate, MailMessage,
             MailTestEmailRequest,
@@ -67,15 +68,15 @@ use {
     },
     smbcloud_network::environment::Environment,
     smbcloud_networking_project::{
-        crud_app_env_vars::{delete_env_var, list_env_vars, set_env_vars},
-        crud_deploy_repo_create::create_deploy_repo,
-        crud_frontend_app_create::create_frontend_app,
-        crud_frontend_app_deploy_config::get_deploy_config,
-        crud_frontend_app_domains::{
+        crud_app_create::create_app,
+        crud_app_deploy_config::get_deploy_config,
+        crud_app_domains::{
             add_app_domain, list_app_domains, remove_app_domain, verify_app_domain,
         },
-        crud_frontend_app_read::{get_frontend_app, get_frontend_apps_by_project},
-        crud_frontend_app_update_deploy_config::update_deploy_config,
+        crud_app_env_vars::{delete_env_var, list_env_vars, set_env_vars},
+        crud_app_read::{get_app, get_apps_by_project},
+        crud_app_update_deploy_config::update_deploy_config,
+        crud_deploy_repo_create::create_deploy_repo,
         crud_project_create::create_project,
         crud_project_delete::delete_project,
         crud_project_deployment_read::{get_deployment, get_deployments},
@@ -137,6 +138,22 @@ impl SmbMcpServer {
 /// Serialize any JSON-able value into a single-content successful tool result.
 fn json_result<T: serde::Serialize>(value: &T) -> Result<CallToolResult, ErrorData> {
     Ok(CallToolResult::success(vec![ContentBlock::json(value)?]))
+}
+
+/// A deploy config for the chat: the names of the app's environment variables
+/// and never their values. `smb deploy` needs the values, so the shared model
+/// keeps them.
+fn without_env_values(config: &DeployConfig) -> Result<serde_json::Value, ErrorData> {
+    let mut value = serde_json::to_value(config).map_err(to_error_data)?;
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("pm2_env");
+        if let Some(vars) = &config.pm2_env {
+            let mut names: Vec<&str> = vars.keys().map(String::as_str).collect();
+            names.sort_unstable();
+            fields.insert("env_var_names".to_owned(), serde_json::json!(names));
+        }
+    }
+    Ok(value)
 }
 
 fn text_result(message: impl Into<String>) -> Result<CallToolResult, ErrorData> {
@@ -395,11 +412,29 @@ struct DomainsShowArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct DomainsDnsListArgs {
+    /// The purchase id of a domain bought through smbCloud. Or pass `domain`.
+    id: Option<String>,
+    /// A project's verified domain, such as example.com.
+    domain: Option<String>,
+    /// The project of `domain`. Defaults to the selected project.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct DomainsDnsSetArgs {
-    /// The purchase id of the registered domain.
-    id: String,
+    /// The purchase id of a domain bought through smbCloud. Or pass `domain`.
+    id: Option<String>,
+    /// A project's verified domain, such as example.com.
+    domain: Option<String>,
+    /// The project of `domain`. Defaults to the selected project.
+    project_id: Option<String>,
     /// Records to make exist, at most 50.
     records: Vec<crate::domains::DnsRecordInput>,
+    /// Report what would change and write nothing. Needs `domain`, and is not
+    /// available for bought domains.
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -694,8 +729,8 @@ struct MailInboxTestArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 struct MailSendArgs {
-    /// Sender address. Must sit on the verified domain of the Mail app the
-    /// configured API key belongs to.
+    /// Sender address. With an API key, any address on its Mail app's
+    /// verified domain; without one, the sender address of one of your inboxes.
     from: String,
     /// One or more recipient addresses.
     to: Vec<String>,
@@ -877,9 +912,9 @@ struct FrontendAppNewArgs {
     deploy_repo_id: Option<i64>,
 }
 
-fn frontend_app_create(args: FrontendAppNewArgs) -> FrontendAppCreate {
+fn frontend_app_create(args: FrontendAppNewArgs) -> AppCreate {
     let runner: Runner = args.runner.unwrap_or(McpRunner::NodeJs).into();
-    FrontendAppCreate {
+    AppCreate {
         name: args.name,
         project_id: args.project_id,
         app_type: AppType::Web,
@@ -923,6 +958,9 @@ struct AppDomainAddArgs {
     /// On an apex, also add `www.<apex>` redirecting to it.
     #[serde(default)]
     with_www_redirect: bool,
+    /// Also write the DNS record in the team's connected Cloudflare zone.
+    #[serde(default)]
+    publish_dns: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -931,6 +969,17 @@ struct AppDomainIdArgs {
     frontend_app_id: String,
     /// The domain id, from `app_domain_list`.
     domain_id: i64,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AppDomainVerifyArgs {
+    /// The frontend app the domain belongs to.
+    frontend_app_id: String,
+    /// The domain id, from `app_domain_list`.
+    domain_id: i64,
+    /// First write the DNS record in the team's connected Cloudflare zone.
+    #[serde(default)]
+    publish_dns: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1315,10 +1364,9 @@ impl SmbMcpServer {
         // prompt to pick a frontend app; the caller names one explicitly.
         let frontend_app = match args.frontend_app_id {
             Some(frontend_app_id) => {
-                let frontend_app =
-                    get_frontend_app(self.environment, client(), token, &frontend_app_id)
-                        .await
-                        .map_err(to_error_data)?;
+                let frontend_app = get_app(self.environment, client(), token, &frontend_app_id)
+                    .await
+                    .map_err(to_error_data)?;
                 if frontend_app.project_id != project.id {
                     return Err(invalid_request(format!(
                         "Frontend app {frontend_app_id} does not belong to project {}.",
@@ -1779,27 +1827,42 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "List the DNS zone of a domain bought through smbCloud Domains: its \
-                       nameservers and A, AAAA, CNAME, MX and TXT records, as JSON. The \
-                       domain must be registered.",
+        description = "List DNS records as JSON. Pass `domain` (and `project_id`) for a \
+                       project's verified domain, on a zone smbCloud holds or the team's \
+                       connected Cloudflare; or `id` for a domain bought through smbCloud.",
         annotations(title = "List DNS Records", read_only_hint = true)
     )]
     async fn domains_dns_list(
         &self,
-        Parameters(args): Parameters<DomainsShowArgs>,
+        Parameters(args): Parameters<DomainsDnsListArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let zone = crate::domains::dns_list(self.environment, &token, &args.id)
-            .await
-            .map_err(to_error_data)?;
-        json_result(&zone)
+        match (args.id, args.domain) {
+            (Some(id), None) => {
+                let zone = crate::domains::dns_list(self.environment, &token, &id)
+                    .await
+                    .map_err(to_error_data)?;
+                json_result(&zone)
+            }
+            (None, Some(domain)) => {
+                let project = crate::flags::project_id(self.environment, args.project_id)
+                    .map_err(to_error_data)?;
+                let list =
+                    crate::domains_dns::list_records(self.environment, &token, &project, &domain)
+                        .await
+                        .map_err(to_error_data)?;
+                json_result(&list)
+            }
+            _ => Err(invalid_request("Pass exactly one of `domain` or `id`.")),
+        }
     }
 
     #[tool(
-        description = "Make DNS records exist on a domain bought through smbCloud Domains: \
-                       creates what is missing and updates what differs, deletes nothing. \
-                       `name` is relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. \
-                       Changes live traffic. Returns the zone and the records as JSON.",
+        description = "Make DNS records exist: creates what is missing and updates what \
+                       differs, deletes nothing. Pass `domain` (and `project_id`) for a \
+                       project's verified domain, or `id` for a bought one. `name` is \
+                       relative (`@`, `www`). Types A, AAAA, CNAME, MX, TXT. Changes live \
+                       traffic, so call with `dry_run` first and show the user the changes.",
         annotations(
             title = "Set DNS Records",
             read_only_hint = false,
@@ -1811,10 +1874,52 @@ impl SmbMcpServer {
         Parameters(args): Parameters<DomainsDnsSetArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let zone = crate::domains::dns_set(self.environment, &token, &args.id, &args.records)
+        match (args.id, args.domain) {
+            (Some(id), None) => {
+                // The purchase's own endpoint cannot say what it would do.
+                if args.dry_run {
+                    return Err(invalid_request("`dry_run` needs `domain`, not `id`."));
+                }
+                let zone = crate::domains::dns_set(self.environment, &token, &id, &args.records)
+                    .await
+                    .map_err(to_error_data)?;
+                json_result(&zone)
+            }
+            (None, Some(domain)) => {
+                let project = crate::flags::project_id(self.environment, args.project_id)
+                    .map_err(to_error_data)?;
+                let result = crate::domains_dns::set_records(
+                    self.environment,
+                    &token,
+                    &project,
+                    &domain,
+                    &args.records,
+                    args.dry_run,
+                )
+                .await
+                .map_err(to_error_data)?;
+                json_result(&result)
+            }
+            _ => Err(invalid_request("Pass exactly one of `domain` or `id`.")),
+        }
+    }
+
+    #[tool(
+        description = "Show whether a team is connected to Cloudflare, and to which accounts. \
+                       Connecting happens in the console, on the Integrations page.",
+        annotations(title = "Show Cloudflare Connection", read_only_hint = true)
+    )]
+    async fn cloudflare_connection_show(
+        &self,
+        Parameters(args): Parameters<DomainsTenantArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let tenant =
+            crate::domains::tenant_id(self.environment, args.tenant_id).map_err(to_error_data)?;
+        let state = crate::domains_dns::connection(self.environment, &token, tenant)
             .await
             .map_err(to_error_data)?;
-        json_result(&zone)
+        json_result(&state)
     }
 
     #[tool(
@@ -2561,21 +2666,31 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Send a transactional email from a verified smbCloud Mail domain. \
-                       Returns the created message with its delivery status as JSON. \
-                       This tool authenticates with a Mail app API key from \
-                       SMB_MAIL_API_KEY, not the `smb login` session the other tools use.",
-        annotations(title = "Send Email", read_only_hint = false, destructive_hint = false)
+        description = "Send an email from a verified smbCloud Mail domain. Uses the Mail app \
+                       API key in SMB_MAIL_API_KEY when set, and otherwise your `smb login` \
+                       session, which sends plain text from one of your inboxes: html, cc, \
+                       bcc, reply_to and idempotency_key need the key. Returns the sent \
+                       message as JSON. With the login a retry sends again, so check before \
+                       repeating a call that timed out.",
+        annotations(
+            title = "Send Email",
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = true
+        )
     )]
     async fn mail_send(
         &self,
         Parameters(args): Parameters<MailSendArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let api_key = resolve_api_key(None).map_err(|error| invalid_request(error.to_string()))?;
-
-        let sent = send_email(
+        let token = || {
+            self.access_token()
+                .map_err(|error| anyhow::anyhow!(error.message.to_string()))
+        };
+        let sent = send_mail(
             self.environment,
-            &api_key,
+            None,
+            token,
             OutboundEmail {
                 from: args.from,
                 to: args.to,
@@ -2589,7 +2704,7 @@ impl SmbMcpServer {
             },
         )
         .await
-        .map_err(to_error_data)?;
+        .map_err(|error| invalid_request(error.to_string()))?;
 
         json_result(&sent)
     }
@@ -2889,10 +3004,9 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppListArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_apps =
-            get_frontend_apps_by_project(self.environment, client(), token, args.project_id)
-                .await
-                .map_err(to_error_data)?;
+        let frontend_apps = get_apps_by_project(self.environment, client(), token, args.project_id)
+            .await
+            .map_err(to_error_data)?;
         json_result(&frontend_apps)
     }
 
@@ -2905,7 +3019,7 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppShowArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_app = get_frontend_app(self.environment, client(), token, &args.id)
+        let frontend_app = get_app(self.environment, client(), token, &args.id)
             .await
             .map_err(to_error_data)?;
         json_result(&frontend_app)
@@ -2927,10 +3041,9 @@ impl SmbMcpServer {
         Parameters(args): Parameters<FrontendAppNewArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let frontend_app =
-            create_frontend_app(self.environment, client(), token, frontend_app_create(args))
-                .await
-                .map_err(to_error_data)?;
+        let frontend_app = create_app(self.environment, client(), token, frontend_app_create(args))
+            .await
+            .map_err(to_error_data)?;
         json_result(&frontend_app)
     }
 
@@ -2997,7 +3110,8 @@ impl SmbMcpServer {
         description = "Serve a frontend app on a custom domain. The name must be a domain the \
                        app's project has verified, or a subdomain of one. For a domain bought \
                        through smbCloud Domains the DNS record is written for you; otherwise \
-                       create the `required_record` it returns. HTTPS follows once DNS \
+                       create the `required_record` it returns, or pass `publish_dns` to write it \
+                       in the team's connected Cloudflare zone. HTTPS follows once DNS \
                        verifies. Changes live traffic. Returns the domain list as JSON.",
         annotations(
             title = "Add App Domain",
@@ -3020,23 +3134,78 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&listed)
+        if !args.publish_dns {
+            return json_result(&listed);
+        }
+        // The names just added that still wait for a record.
+        let wanted = args.name.trim().trim_end_matches('.').to_ascii_lowercase();
+        let added: Vec<i64> = listed["domains"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|domain| {
+                let name = domain["name"].as_str().unwrap_or_default();
+                domain["dns_writable"] == true
+                    && domain["status"] == "invalid_configuration"
+                    && (name == wanted
+                        || (args.with_www_redirect && name == format!("www.{wanted}")))
+            })
+            .filter_map(|domain| domain["id"].as_i64())
+            .collect();
+        let token = self.access_token()?;
+        if added.is_empty() {
+            let mut result = json_result(&listed)?;
+            result.content.push(ContentBlock::text(
+                "No DNS record was written: no added name is one smbCloud can write and still \
+                 waits for a record.",
+            ));
+            return Ok(result);
+        }
+        let mut latest = listed;
+        for domain_id in added {
+            latest = crate::domains_dns::publish_app_domain_dns(
+                self.environment,
+                &token,
+                &args.frontend_app_id,
+                domain_id,
+            )
+            .await
+            .map_err(|error| {
+                to_error_data(format!(
+                    "The domain was added, but its DNS record was not written: {error}"
+                ))
+            })?;
+        }
+        json_result(&latest)
     }
 
     #[tool(
-        description = "Recheck a custom domain's DNS now, after creating its record. Returns \
-                       the domain list as JSON.",
+        description = "Recheck a custom domain's DNS now, after creating its record. With \
+                       `publish_dns`, first write that record in the team's connected \
+                       Cloudflare zone, DNS only. Returns the domain list as JSON.",
         annotations(
             title = "Verify App Domain",
             read_only_hint = false,
-            destructive_hint = false
+            destructive_hint = true
         )
     )]
     async fn app_domain_verify(
         &self,
-        Parameters(args): Parameters<AppDomainIdArgs>,
+        Parameters(args): Parameters<AppDomainVerifyArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
+        if args.publish_dns {
+            // Writing the record rechecks the domain too.
+            let listed = crate::domains_dns::publish_app_domain_dns(
+                self.environment,
+                &token,
+                &args.frontend_app_id,
+                args.domain_id,
+            )
+            .await
+            .map_err(to_error_data)?;
+            return json_result(&listed);
+        }
         let listed = verify_app_domain(
             self.environment,
             client(),
@@ -3157,7 +3326,8 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show the server-side deploy config of a frontend app (runner, kind, \
-                       paths, build commands), returned as JSON.",
+                       paths, build commands), returned as JSON. Environment variables are \
+                       listed by name, never with their values.",
         annotations(
             title = "Show Deploy Config",
             read_only_hint = false,
@@ -3173,7 +3343,7 @@ impl SmbMcpServer {
             get_deploy_config(self.environment, client(), token, &args.frontend_app_id)
                 .await
                 .map_err(to_error_data)?;
-        json_result(&deploy_config)
+        json_result(&without_env_values(&deploy_config)?)
     }
 
     #[tool(
@@ -3204,7 +3374,7 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&deploy_config)
+        json_result(&without_env_values(&deploy_config)?)
     }
 
     // ── Local tools: act on a directory, run non-interactively ───────────
@@ -3502,6 +3672,7 @@ mod tests {
             "domains_show",
             "domains_dns_list",
             "domains_dns_set",
+            "cloudflare_connection_show",
             "domain_add",
             "domain_verify",
             "domains_site_verifications_list",
@@ -3723,11 +3894,12 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 29] = [
+        const READ_ONLY: [&str; 30] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "auth_sending_show",
+            "cloudflare_connection_show",
             "deploy_plan",
             "deployment_show",
             "deployments",
@@ -3803,6 +3975,35 @@ mod tests {
 
         let without = payload(serde_json::json!({ "project_id": 1, "name": "site" }));
         assert_eq!(without.deploy_repo_id, None);
+    }
+
+    #[test]
+    fn deploy_config_lists_variable_names_and_never_values() {
+        let config = |env: serde_json::Value| {
+            let mut config = serde_json::json!({
+                "id": "one", "name": "site", "runner": 0, "deployment_method": 1,
+                "kind": "nextjs-ssr"
+            });
+            if !env.is_null() {
+                config["pm2_env"] = env;
+            }
+            let config: DeployConfig = serde_json::from_value(config).expect("config");
+            without_env_values(&config).expect("json")
+        };
+
+        let shown = config(serde_json::json!({ "TOKEN": "hunter2", "API_KEY": "hunter2" }));
+        assert!(!shown.to_string().contains("hunter2"));
+        assert!(shown.get("pm2_env").is_none());
+        assert_eq!(
+            shown["env_var_names"],
+            serde_json::json!(["API_KEY", "TOKEN"])
+        );
+        assert_eq!(shown["kind"], "nextjs-ssr");
+
+        // An update response carries no variables, which is not "no variables".
+        assert!(config(serde_json::Value::Null)
+            .get("env_var_names")
+            .is_none());
     }
 
     #[test]

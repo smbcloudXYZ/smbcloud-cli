@@ -3,7 +3,7 @@ use crate::token::get_smb_token::get_smb_token;
 use crate::{
     cli::CommandResult,
     interface::is_tui,
-    project::deploy_target::resolve_frontend_app_for_project,
+    project::deploy_target::resolve_app_for_project,
     ui::{
         fail_message, fail_symbol, plain, project_detail_view::show_project_detail_tui,
         project_table::show_projects_tui, succeed_message, succeed_symbol,
@@ -99,13 +99,13 @@ pub(crate) fn show_project_detail(project: &Project) -> Result<()> {
 pub(crate) async fn process_project_use(env: Environment, id: String) -> Result<CommandResult> {
     let access_token = get_smb_token(env)?;
     let project = get_project(env, client(), access_token.clone(), id).await?;
-    let frontend_app = resolve_frontend_app_for_project(env, &access_token, &project, true).await?;
+    let app = resolve_app_for_project(env, &access_token, &project, true).await?;
 
     let spinner = Spinner::new(
         spinners::Spinners::SimpleDotsScrolling,
         succeed_message("Loading"),
     );
-    crate::session_config::set_current_project(env, project, frontend_app)?;
+    crate::session_config::set_current_project(env, project, app)?;
 
     Ok(CommandResult {
         spinner,

@@ -1,6 +1,8 @@
 use console::style;
 use smbcloud_email_sdk::EmailMessage;
-use smbcloud_model::mail::{MailApp, MailInbox, MailMessage, MailTestEmailDelivery};
+use smbcloud_model::mail::{
+    MailApp, MailInbox, MailInboxSendReceipt, MailMessage, MailTestEmailDelivery,
+};
 use std::collections::HashMap;
 
 fn print_heading(title: &str) {
@@ -134,6 +136,13 @@ pub(crate) fn print_sent_email(message: &EmailMessage) {
     print_optional_field("Subject", message.subject.as_deref());
     print_optional_field("Sent at", message.sent_at.as_deref());
     print_optional_field("Idempotency key", message.idempotency_key.as_deref());
+}
+
+pub(crate) fn print_inbox_receipt(receipt: &MailInboxSendReceipt) {
+    print_heading("Sent email");
+    print_field("Message ID", &receipt.message_id);
+    print_field("To", receipt.to_emails.join(", "));
+    print_field("Sent at", &receipt.sent_at);
 }
 
 pub(crate) fn print_mail_messages(messages: &[MailMessage]) {

@@ -4,21 +4,19 @@ use crate::token::{get_smb_token::get_smb_token, is_logged_in::is_logged_in};
 use crate::{
     account::login::process_login,
     cli::CommandResult,
-    project::deploy_target::merge_project_with_frontend_app,
+    project::deploy_target::merge_project_with_app,
     ui::{fail_message, succeed_message, succeed_symbol},
 };
 use anyhow::{anyhow, Result};
 use console::style;
 use dialoguer::console::Term;
 use dialoguer::{theme::ColorfulTheme, Confirm, Input, Select};
-use smbcloud_model::frontend_app::{
-    AppType, DeployRepoCreate, FrontendApp, FrontendAppCreate, RepoKind,
-};
+use smbcloud_model::app::{App, AppCreate, AppType, DeployRepoCreate, RepoKind};
 use smbcloud_model::project::{DeploymentMethod, Project, ProjectCreate};
 use smbcloud_model::runner::Runner;
 use smbcloud_network::environment::Environment;
 use smbcloud_networking_project::{
-    crud_deploy_repo_create::create_deploy_repo, crud_frontend_app_create::create_frontend_app,
+    crud_app_create::create_app, crud_deploy_repo_create::create_deploy_repo,
     crud_project_create::create_project,
 };
 use smbcloud_utils::config::Config as DeployConfig;
@@ -164,7 +162,7 @@ pub async fn process_project_init(
         Some(repo) => {
             let app_name = first_app
                 .as_ref()
-                .map(|frontend_app| frontend_app.name.clone())
+                .map(|app| app.name.clone())
                 .unwrap_or_else(|| repo.repository.clone());
             format!(
                 "{project_name} has been created with repo {} and app {app_name}.",
@@ -195,7 +193,7 @@ pub(crate) async fn create_workspace(
     description: &str,
     repo: Option<&RepoInput>,
     apps: &[AppInput],
-) -> Result<(Project, Option<FrontendApp>)> {
+) -> Result<(Project, Option<App>)> {
     let project = create_project(
         env,
         client(),
@@ -242,11 +240,11 @@ pub(crate) async fn create_workspace(
         .cloned();
 
     for app in apps {
-        let frontend_app = create_frontend_app(
+        let app = create_app(
             env,
             client(),
             access_token.clone(),
-            FrontendAppCreate {
+            AppCreate {
                 name: app.name.clone(),
                 project_id: project.id,
                 app_type: AppType::Web,
@@ -267,7 +265,7 @@ pub(crate) async fn create_workspace(
             )
         })?;
         if first_app.is_none() {
-            first_app = Some(frontend_app);
+            first_app = Some(app);
         }
     }
 
@@ -349,10 +347,10 @@ fn slugify(name: &str) -> String {
 pub(crate) fn write_smb_config(
     directory: &Path,
     workspace_project: &Project,
-    frontend_app: Option<&FrontendApp>,
+    app: Option<&App>,
 ) -> Result<()> {
-    let deploy_target = match frontend_app {
-        Some(frontend_app) => merge_project_with_frontend_app(workspace_project, frontend_app),
+    let deploy_target = match app {
+        Some(app) => merge_project_with_app(workspace_project, app),
         None => workspace_project.clone(),
     };
 
