@@ -344,8 +344,26 @@ admin of the team and a default payment method.
 | `domains_site_verifications_add` | `name`, `service`, `value`, `record_name` (only for `txt`), `project_id` (optional) | The published record. Only adds: an existing SPF or verification record stays. Refused for names not bought through smbCloud. |
 | `domain_add` | `name`, `project_id` (optional) | Adds a domain you own elsewhere, with the proof record to publish. |
 | `domain_verify` | `name`, `project_id` (optional), `cloudflare` or `namecheap` (optional) | Proves ownership. With a provider it publishes the proof record first, using `CLOUDFLARE_API_TOKEN`, or `NAMECHEAP_API_USER` and `NAMECHEAP_API_KEY` (else the team's saved Namecheap login). |
+| `domains_dns_list` | `domain` and `project_id` (optional), or `id` of a purchase | The records. `domain` is any verified domain of the project. |
+| `domains_dns_set` | the same, plus `records` and `dry_run` (optional, with `domain` only) | What changed. Creates and updates, never deletes. **Changes live traffic.** |
+| `cloudflare_connection_show` | `tenant_id` (optional) | Whether the team is connected to Cloudflare. Connect in the console, on the Integrations page. |
+| `app_domain_add` | `frontend_app_id`, `name`, `with_www_redirect` and `publish_dns` (optional) | The app's domains. With `publish_dns` it also writes the record in the connected Cloudflare zone, DNS only, where the domain's `dns_writable` is true. |
+| `app_domain_verify` | `frontend_app_id`, `domain_id`, `publish_dns` (optional) | The app's domains, after rechecking. `publish_dns` writes the record first. |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
+
+`smbcloud` can write DNS for a name bought through smbCloud Domains, and for a
+verified domain on Cloudflare once the team is connected. The CLI equivalents:
+
+```
+smb domains cloudflare connect
+smb domains dns list example.com
+smb domains dns set example.com --type A --content 192.0.2.1 --dry-run
+smb domains dns set example.com --file records.json
+```
+
+`records.json` is an array such as
+`[{"type": "CNAME", "name": "www", "content": "host.example.net"}]`.
 
 ### Mail apps
 

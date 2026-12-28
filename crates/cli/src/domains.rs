@@ -5,6 +5,7 @@ use crate::{
     cli::CommandResult,
     client,
     cloud_auth::sending::{login_from_environment_or_prompt, NamecheapLogin},
+    domains_dns::{process_cloudflare, process_dns, CloudflareCommands, DnsCommands},
     flags::{authorized, done, send},
     session_config,
     token::get_smb_token::get_smb_token,
@@ -86,6 +87,16 @@ pub enum Commands {
                     NAMECHEAP_API_KEY, or asks. Leave it empty to use the login your team saved."
         )]
         namecheap: bool,
+    },
+    #[clap(about = "List and set DNS records on a project's verified domain.")]
+    Dns {
+        #[clap(subcommand)]
+        command: DnsCommands,
+    },
+    #[clap(about = "The team's Cloudflare connection, used to write DNS records.")]
+    Cloudflare {
+        #[clap(subcommand)]
+        command: CloudflareCommands,
     },
     #[clap(about = "The registrant contact names are registered under.")]
     Contact {
@@ -366,6 +377,9 @@ pub struct DnsRecordInput {
     /// MX priority.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<u16>,
+    /// Through the DNS host's proxy. New records are DNS only when omitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proxied: Option<bool>,
 }
 
 /// The zone and records of a registered name.
@@ -422,7 +436,11 @@ pub(crate) async fn set_contact(
 /// command line lands in shell history and in the process list.
 pub(crate) const CLOUDFLARE_TOKEN_ENV: &str = "CLOUDFLARE_API_TOKEN";
 
-fn project_domains_url(env: Environment, project: &str, rest: &[&str]) -> Result<String> {
+pub(crate) fn project_domains_url(
+    env: Environment,
+    project: &str,
+    rest: &[&str],
+) -> Result<String> {
     let mut builder = smb_base_url_builder(env, client());
     builder.add_route("v1/projects");
     builder.add_route(project);
@@ -788,6 +806,8 @@ pub async fn process_domains(env: Environment, commands: Commands) -> Result<Com
                 }))
             }
         },
+        Commands::Dns { command } => process_dns(env, &token, command).await,
+        Commands::Cloudflare { command } => process_cloudflare(env, &token, command).await,
         Commands::Contact { command } => match command {
             ContactCommands::Get { tenant } => {
                 match get_contact(env, &token, tenant_id(env, tenant)?).await? {
@@ -834,6 +854,7 @@ mod tests {
             content: "203.0.113.7".into(),
             ttl: None,
             priority: None,
+            proxied: None,
         };
         assert_eq!(
             serde_json::to_value(&record).unwrap(),

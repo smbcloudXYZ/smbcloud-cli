@@ -12,6 +12,7 @@ pub mod controlkit;
 #[path = "cloud-deploy/mod.rs"]
 pub mod deploy;
 pub mod domains;
+pub mod domains_dns;
 pub mod flags;
 pub mod gresiq;
 pub mod interface;
