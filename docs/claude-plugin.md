@@ -101,6 +101,13 @@ These rules caused real validation findings or are easy to break later:
   plugins that talk to a remote server, and an icon that is a square PNG or JPEG
   between 512 and 2048 px and under 2 MB. The directory can take the icon only
   once, the first time the plugin is saved or submitted, so check it before then.
+- An update must keep every image and font exactly as it is in the live version,
+  icon included. Any change is refused (`AUTO_REFUSED`, "Images or fonts that
+  can't be checked"), as v1.10.0 was for a new icon. The directory also accepts
+  removing them all, but this plugin needs its icon, so either keep the live file
+  or appeal in the portal. A new version closes the appeal, so do not release the
+  CLI while one is open. The OpenAI plugin has its own copy of the logo and is not
+  affected.
 - Only text, SVG, PNG, JPEG, GIF, WebP, and fonts are allowed in the plugin folder.
   Symlinks are not allowed for loaded files.
 - No real credentials in any file.
