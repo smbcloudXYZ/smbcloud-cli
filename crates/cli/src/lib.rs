@@ -9,6 +9,7 @@ pub mod cli;
 #[path = "cloud-auth/mod.rs"]
 pub mod cloud_auth;
 pub mod controlkit;
+pub mod crm;
 #[path = "cloud-deploy/mod.rs"]
 pub mod deploy;
 pub mod domains;

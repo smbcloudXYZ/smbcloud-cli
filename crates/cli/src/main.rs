@@ -12,6 +12,7 @@ use {
         cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
+        crm::process_crm,
         deploy::{
             env_vars::process_env,
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
@@ -262,6 +263,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Admin {
             command: AdminCommands::Settings { command },
         }) => process_admin_settings(cli.environment, command).await,
+        Some(Commands::Crm { command }) => process_crm(cli.environment, command).await,
         Some(Commands::Domains { command }) => process_domains(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
