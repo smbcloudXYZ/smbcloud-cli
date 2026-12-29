@@ -1,5 +1,5 @@
-//! DNS records of a project's verified domain, and the team's Cloudflare and
-//! Namecheap connections. The same calls back the MCP tools.
+//! DNS records of a project's verified domain, and the team's Cloudflare,
+//! Namecheap and GoDaddy connections. The same calls back the MCP tools.
 
 use crate::{
     ci,
@@ -15,14 +15,14 @@ use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
 use smbcloud_model::domains::{
     CloudflareConnectionState, DnsLoginList, DnsRecordList, DnsRecordResult, DnsRecordValue,
-    NamecheapConnectionState,
+    GodaddyConnectionState, NamecheapConnectionState,
 };
 use smbcloud_network::environment::Environment;
 use smbcloud_networking::smb_base_url_builder;
 use std::{io::IsTerminal, path::PathBuf};
 
 /// Where a team connects a DNS host: Cloudflare's sign-in needs a browser, and
-/// a Namecheap key is not something to type on a command line.
+/// an API key is not something to type on a command line.
 const INTEGRATIONS_URL: &str = "https://console.smbcloud.xyz/settings/integrations";
 
 #[derive(Subcommand)]
@@ -142,6 +142,24 @@ pub enum NamecheapCommands {
     },
 }
 
+#[derive(Subcommand)]
+pub enum GodaddyCommands {
+    #[clap(about = "Open the console page that saves a team's GoDaddy API key.")]
+    Connect,
+    #[clap(about = "Show whether a team saved a GoDaddy key.")]
+    Status {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Forget a team's saved GoDaddy key.")]
+    Disconnect {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+        #[clap(long, help = "Confirm.")]
+        yes: bool,
+    },
+}
+
 async fn records_url(env: Environment, token: &str, project: &str, name: &str) -> Result<String> {
     let domain = project_domain(env, token, project, name).await?;
     project_domains_url(env, project, &[&domain.id.to_string(), "dns_records"])
@@ -219,6 +237,16 @@ pub(crate) async fn namecheap_connection(
     token: &str,
     tenant: i64,
 ) -> Result<NamecheapConnectionState> {
+    let url = logins_url(env, tenant, None);
+    let list: DnsLoginList = send(authorized(Client::new().get(url), token)).await?;
+    Ok(list.into())
+}
+
+pub(crate) async fn godaddy_connection(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+) -> Result<GodaddyConnectionState> {
     let url = logins_url(env, tenant, None);
     let list: DnsLoginList = send(authorized(Client::new().get(url), token)).await?;
     Ok(list.into())
@@ -420,6 +448,39 @@ pub(crate) async fn process_namecheap(
                 ));
             }
             let url = logins_url(env, tenant_id(env, tenant)?, Some("namecheap"));
+            disconnect(url, token).await?;
+            Ok(done("Disconnected."))
+        }
+    }
+}
+
+pub(crate) async fn process_godaddy(
+    env: Environment,
+    token: &str,
+    command: GodaddyCommands,
+) -> Result<CommandResult> {
+    match command {
+        GodaddyCommands::Connect => {
+            println!("Save your team's GoDaddy API key and secret here:");
+            open_integrations();
+            Ok(done("Then check with `smb domains godaddy status`."))
+        }
+        GodaddyCommands::Status { tenant } => {
+            let state = godaddy_connection(env, token, tenant_id(env, tenant)?).await?;
+            Ok(done(&match state.connection {
+                Some(login) => format!("GoDaddy key saved: {}.", login.api_user),
+                None => "No GoDaddy key saved. Create a production key at \
+                         developer.godaddy.com, then run `smb domains godaddy connect`."
+                    .to_string(),
+            }))
+        }
+        GodaddyCommands::Disconnect { tenant, yes } => {
+            if !yes {
+                return Err(anyhow!(
+                    "This forgets the team's GoDaddy key. Pass --yes to confirm."
+                ));
+            }
+            let url = logins_url(env, tenant_id(env, tenant)?, Some("godaddy"));
             disconnect(url, token).await?;
             Ok(done("Disconnected."))
         }

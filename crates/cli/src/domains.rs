@@ -6,8 +6,8 @@ use crate::{
     client,
     cloud_auth::sending::{login_from_environment_or_prompt, NamecheapLogin},
     domains_dns::{
-        process_cloudflare, process_dns, process_namecheap, CloudflareCommands, DnsCommands,
-        NamecheapCommands,
+        process_cloudflare, process_dns, process_godaddy, process_namecheap, CloudflareCommands,
+        DnsCommands, GodaddyCommands, NamecheapCommands,
     },
     flags::{authorized, done, send},
     session_config,
@@ -105,6 +105,11 @@ pub enum Commands {
     Namecheap {
         #[clap(subcommand)]
         command: NamecheapCommands,
+    },
+    #[clap(about = "The team's saved GoDaddy key, used to write DNS records.")]
+    Godaddy {
+        #[clap(subcommand)]
+        command: GodaddyCommands,
     },
     #[clap(about = "The registrant contact names are registered under.")]
     Contact {
@@ -817,6 +822,7 @@ pub async fn process_domains(env: Environment, commands: Commands) -> Result<Com
         Commands::Dns { command } => process_dns(env, &token, command).await,
         Commands::Cloudflare { command } => process_cloudflare(env, &token, command).await,
         Commands::Namecheap { command } => process_namecheap(env, &token, command).await,
+        Commands::Godaddy { command } => process_godaddy(env, &token, command).await,
         Commands::Contact { command } => match command {
             ContactCommands::Get { tenant } => {
                 match get_contact(env, &token, tenant_id(env, tenant)?).await? {

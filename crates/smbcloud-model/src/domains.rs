@@ -181,6 +181,8 @@ pub struct DnsRecordResult {
 
 /// `SavedDnsLogin::provider` for a Namecheap login.
 pub const NAMECHEAP_PROVIDER: i32 = 0;
+/// `SavedDnsLogin::provider` for a GoDaddy login.
+pub const GODADDY_PROVIDER: i32 = 1;
 
 /// A saved login at a DNS host. The key is only ever returned masked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +217,24 @@ impl From<DnsLoginList> for NamecheapConnectionState {
                 .into_iter()
                 .find(|login| login.provider == NAMECHEAP_PROVIDER),
             client_ip: list.namecheap_client_ip,
+        }
+    }
+}
+
+/// A team's saved GoDaddy login, as `status` reports it. `api_user` holds the
+/// GoDaddy API key, which GoDaddy treats as an identifier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GodaddyConnectionState {
+    pub connection: Option<SavedDnsLogin>,
+}
+
+impl From<DnsLoginList> for GodaddyConnectionState {
+    fn from(list: DnsLoginList) -> Self {
+        Self {
+            connection: list
+                .credentials
+                .into_iter()
+                .find(|login| login.provider == GODADDY_PROVIDER),
         }
     }
 }
