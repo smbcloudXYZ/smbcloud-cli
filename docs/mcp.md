@@ -347,16 +347,20 @@ admin of the team and a default payment method.
 | `domains_dns_list` | `domain` and `project_id` (optional), or `id` of a purchase | The records. `domain` is any verified domain of the project. |
 | `domains_dns_set` | the same, plus `records` and `dry_run` (optional, with `domain` only) | What changed. Creates and updates, never deletes. **Changes live traffic.** |
 | `cloudflare_connection_show` | `tenant_id` (optional) | Whether the team is connected to Cloudflare. Connect in the console, on the Integrations page. |
+| `namecheap_connection_show` | `tenant_id` (optional) | Whether the team saved a Namecheap API login, and the address to whitelist there. Save one in the console, on the Integrations page. |
 | `app_domain_add` | `frontend_app_id`, `name`, `with_www_redirect` and `publish_dns` (optional) | The app's domains. With `publish_dns` it also writes the record in the connected Cloudflare zone, DNS only, where the domain's `dns_writable` is true. |
 | `app_domain_verify` | `frontend_app_id`, `domain_id`, `publish_dns` (optional) | The app's domains, after rechecking. `publish_dns` writes the record first. |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
 
 `smbcloud` can write DNS for a name bought through smbCloud Domains, and for a
-verified domain on Cloudflare once the team is connected. The CLI equivalents:
+verified domain on Cloudflare or Namecheap once the team is connected. Namecheap
+has no proxy, and its zone is refused if it holds record types that cannot be
+written back safely. The CLI equivalents:
 
 ```
 smb domains cloudflare connect
+smb domains namecheap connect
 smb domains dns list example.com
 smb domains dns set example.com --type A --content 192.0.2.1 --dry-run
 smb domains dns set example.com --file records.json
