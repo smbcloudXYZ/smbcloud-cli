@@ -298,6 +298,21 @@ tenant is bootstrapped on signup and isn't user-managed.
 | `billing_portal` | `id` | `{url}` of the billing portal, where the person changes plans, reads invoices or cancels. Owners and admins only. |
 | `tenant_delete` | `id` | Confirmation. **Destructive and irreversible** — cascades to every project, Mail app, and Auth app the tenant owns. |
 
+### Analytics
+
+GresIQ Analytics counts page views, daily visitors, UTM campaigns and clicks on
+a project's websites, without cookies. `project_id` defaults to the project
+selected with `project_use`. The same operations are available as
+`smb analytics sites list|create|update|delete` and `smb analytics report`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `analytics_sites_list` | `project_id` (optional) | The project's sites. |
+| `analytics_site_create` | `name`, `hostnames`, `project_id` (optional) | The site and the script tag its pages need. |
+| `analytics_site_update` | `id`, `name`, `hostnames`, `project_id` (all but `id` optional) | The changed site. `hostnames` replaces the list. |
+| `analytics_site_delete` | `id`, `project_id` (optional) | Confirmation. **Destructive**: the site's numbers go with it. |
+| `analytics_report` | `site`, `from`, `to`, `utm_source`, `utm_medium`, `utm_campaign`, `project_id` (all but `site` optional) | Totals, a row per day and the top values. Visitors are counted per day and added up. |
+
 ### Flags
 
 smbCloud Flags are boolean feature flags a project keeps in its GresIQ app, so
