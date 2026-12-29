@@ -550,6 +550,60 @@ struct FlagsDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyticsSitesListArgs {
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyticsSiteCreateArgs {
+    /// Display name.
+    name: String,
+    /// Host names the site is served on, such as `example.com`.
+    hostnames: Vec<String>,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyticsSiteUpdateArgs {
+    /// The site ID.
+    id: String,
+    /// Display name.
+    name: Option<String>,
+    /// Host names. Replaces the existing list.
+    hostnames: Option<Vec<String>>,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyticsSiteDeleteArgs {
+    /// The site ID.
+    id: String,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AnalyticsReportArgs {
+    /// The site ID, from `analytics_sites_list`.
+    site: String,
+    /// First UTC day, YYYY-MM-DD. Defaults to 30 days back.
+    from: Option<String>,
+    /// Last UTC day, YYYY-MM-DD. Defaults to today.
+    to: Option<String>,
+    /// Only visits with this utm_source.
+    utm_source: Option<String>,
+    /// Only visits with this utm_medium.
+    utm_medium: Option<String>,
+    /// Only visits with this utm_campaign.
+    utm_campaign: Option<String>,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct TenantShowArgs {
     /// The tenant ID to show.
     id: String,
@@ -1545,6 +1599,127 @@ impl SmbMcpServer {
                 .await
                 .map_err(to_error_data)?;
         json_result(&app)
+    }
+
+    // ── Analytics ────────────────────────────────────────────────────────
+
+    #[tool(
+        description = "List the websites a project counts visits for (GresIQ Analytics), as JSON.",
+        annotations(title = "List Analytics Sites", read_only_hint = true)
+    )]
+    async fn analytics_sites_list(
+        &self,
+        Parameters(args): Parameters<AnalyticsSitesListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let sites = crate::analytics::list_sites(self.environment, &token, &project)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&sites)
+    }
+
+    #[tool(
+        description = "Add a website to GresIQ Analytics. Returns the site and the script tag its \
+                       pages need.",
+        annotations(
+            title = "Add Analytics Site",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn analytics_site_create(
+        &self,
+        Parameters(args): Parameters<AnalyticsSiteCreateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let input = smbcloud_model::analytics::AnalyticsSiteInput {
+            name: Some(args.name),
+            hostnames: Some(args.hostnames),
+        };
+        let site = crate::analytics::create_site(self.environment, &token, &project, &input)
+            .await
+            .map_err(to_error_data)?;
+        let script_tag = crate::analytics::script_tag(&site.id);
+        json_result(&serde_json::json!({ "site": site, "script_tag": script_tag }))
+    }
+
+    #[tool(
+        description = "Change a GresIQ Analytics site's name or host names. `hostnames` replaces \
+                       the list, and visits from a removed host are no longer counted.",
+        annotations(
+            title = "Change Analytics Site",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn analytics_site_update(
+        &self,
+        Parameters(args): Parameters<AnalyticsSiteUpdateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let input = smbcloud_model::analytics::AnalyticsSiteInput {
+            name: args.name,
+            hostnames: args.hostnames,
+        };
+        let site =
+            crate::analytics::update_site(self.environment, &token, &project, &args.id, &input)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&site)
+    }
+
+    #[tool(
+        description = "Delete a GresIQ Analytics site and every number counted for it.",
+        annotations(
+            title = "Delete Analytics Site",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn analytics_site_delete(
+        &self,
+        Parameters(args): Parameters<AnalyticsSiteDeleteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        crate::analytics::delete_site(self.environment, &token, &project, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        text_result("Site deleted.")
+    }
+
+    #[tool(
+        description = "Page views, daily visitors, clicks, top pages, referrers and UTM campaigns \
+                       of one site over a range of UTC days, as JSON. Visitors are counted per day \
+                       and added up.",
+        annotations(title = "Analytics Report", read_only_hint = true)
+    )]
+    async fn analytics_report(
+        &self,
+        Parameters(args): Parameters<AnalyticsReportArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let query = smbcloud_model::analytics::AnalyticsReportQuery {
+            from: args.from,
+            to: args.to,
+            utm_source: args.utm_source,
+            utm_medium: args.utm_medium,
+            utm_campaign: args.utm_campaign,
+        };
+        let report =
+            crate::analytics::report(self.environment, &token, &project, &args.site, &query)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&report)
     }
 
     // ── Flags ────────────────────────────────────────────────────────────
@@ -3694,6 +3869,11 @@ mod tests {
             "run_runner_tags_set",
             "gresiq_app_list",
             "gresiq_app_create",
+            "analytics_sites_list",
+            "analytics_site_create",
+            "analytics_site_update",
+            "analytics_site_delete",
+            "analytics_report",
             "flags_list",
             "flags_get",
             "flags_upsert",
@@ -3910,7 +4090,7 @@ mod tests {
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 12);
+        assert_eq!(checked, 13);
     }
 
     #[test]
@@ -3933,10 +4113,12 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 32] = [
+        const READ_ONLY: [&str; 34] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
+            "analytics_report",
+            "analytics_sites_list",
             "auth_sending_show",
             "cloudflare_connection_show",
             "deploy_plan",

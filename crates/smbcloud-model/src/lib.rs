@@ -1,4 +1,5 @@
 pub mod account;
+pub mod analytics;
 pub mod app;
 pub mod app_auth;
 pub mod artifact_deployment;

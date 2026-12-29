@@ -1,6 +1,7 @@
 use {
     crate::{
-        account, admin_settings, cloud_auth, domains, flags, gresiq, mail, project, run, tenant,
+        account, admin_settings, analytics, cloud_auth, domains, flags, gresiq, mail, project, run,
+        tenant,
     },
     clap::{Args, Parser, Subcommand, ValueEnum},
     smbcloud_network::environment::Environment,
@@ -151,6 +152,11 @@ pub enum Commands {
     Domains {
         #[clap(subcommand)]
         command: domains::Commands,
+    },
+    #[clap(about = "GresIQ Analytics: a project's sites, visits and UTM campaigns.")]
+    Analytics {
+        #[clap(subcommand)]
+        command: analytics::Commands,
     },
     #[clap(about = "Manage smbCloud Flags, a project's feature flags.")]
     Flags {

@@ -4,6 +4,7 @@ pub mod account;
 pub mod accounts;
 pub mod admin_settings;
 pub mod agent;
+pub mod analytics;
 pub mod ci;
 pub mod cli;
 #[path = "cloud-auth/mod.rs"]
