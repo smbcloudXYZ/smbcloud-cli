@@ -97,6 +97,15 @@ The same hosted server is packaged for OpenAI's plugin directory, which ChatGPT
 and Codex share, with the same Mail and web search tools. See
 [OpenAI plugin](./openai-plugin.md).
 
+Codex can also run `smb --mcp` as a plugin from this repository:
+
+```sh
+codex plugin marketplace add smbcloudXYZ/smbcloud-cli
+codex plugin add smbcloud-cli@smbcloud
+```
+
+It needs Node.js and a one-time `smb login`.
+
 ### Cursor
 
 Add the same shape to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json`
