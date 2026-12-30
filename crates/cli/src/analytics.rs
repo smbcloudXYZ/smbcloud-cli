@@ -1,4 +1,4 @@
-//! `smb analytics`: GresIQ Analytics, a project's websites and their traffic.
+//! `smb analytics`: GresIQ Analytics, a project's websites and apps.
 //! The same calls back the `analytics_*` MCP tools.
 
 use crate::{
@@ -23,12 +23,12 @@ const PRINTED_ROWS: usize = 10;
 
 #[derive(Subcommand)]
 pub enum Commands {
-    #[clap(about = "Manage the websites whose visits are counted.")]
+    #[clap(about = "Manage the websites and apps whose use is counted.")]
     Sites {
         #[clap(subcommand)]
         command: SiteCommands,
     },
-    #[clap(about = "Show a site's page views, visitors, campaigns and clicks.")]
+    #[clap(about = "Show a site's or app's views, visitors, campaigns and clicks.")]
     Report {
         #[clap(long, help = "Site id, from `smb analytics sites list`.")]
         site: String,
@@ -44,6 +44,13 @@ pub enum Commands {
         utm_medium: Option<String>,
         #[clap(long, help = "Only visits with this utm_campaign.")]
         utm_campaign: Option<String>,
+        #[clap(
+            long,
+            help = "Only an app's events from this platform, such as android."
+        )]
+        platform: Option<String>,
+        #[clap(long, help = "Only an app's events from this version.")]
+        app_version: Option<String>,
     },
 }
 
@@ -54,17 +61,23 @@ pub enum SiteCommands {
         #[clap(short, long, help = "Project id. Defaults to the selected project.")]
         project: Option<String>,
     },
-    #[clap(about = "Add a site and print its script tag.")]
+    #[clap(about = "Add a website or an app.")]
     Create {
         #[clap(long)]
         name: String,
         #[clap(
             long,
-            required = true,
+            required_unless_present = "app_identifiers",
             value_delimiter = ',',
             help = "Host names it is served on, comma separated."
         )]
-        hostnames: Vec<String>,
+        hostnames: Option<Vec<String>>,
+        #[clap(
+            long,
+            value_delimiter = ',',
+            help = "Bundle or package identifiers of the app, comma separated."
+        )]
+        app_identifiers: Option<Vec<String>>,
         #[clap(short, long)]
         project: Option<String>,
     },
@@ -79,6 +92,12 @@ pub enum SiteCommands {
             help = "Host names, comma separated. Replaces the list."
         )]
         hostnames: Option<Vec<String>>,
+        #[clap(
+            long,
+            value_delimiter = ',',
+            help = "App identifiers, comma separated. Replaces the list."
+        )]
+        app_identifiers: Option<Vec<String>>,
         #[clap(short, long)]
         project: Option<String>,
     },
@@ -104,6 +123,8 @@ pub async fn process_analytics(env: Environment, commands: Commands) -> Result<C
             utm_source,
             utm_medium,
             utm_campaign,
+            platform,
+            app_version,
         } => {
             let query = AnalyticsReportQuery {
                 from,
@@ -111,6 +132,8 @@ pub async fn process_analytics(env: Environment, commands: Commands) -> Result<C
                 utm_source,
                 utm_medium,
                 utm_campaign,
+                platform,
+                app_version,
             };
             let project = project_id(env, project)?;
             print_report(&report(env, &token, &project, &site, &query).await?);
@@ -137,26 +160,35 @@ async fn process_sites(
         SiteCommands::Create {
             name,
             hostnames,
+            app_identifiers,
             project,
         } => {
             let input = AnalyticsSiteInput {
                 name: Some(name),
-                hostnames: Some(hostnames),
+                hostnames,
+                app_identifiers,
             };
             let site = create_site(env, token, &project_id(env, project)?, &input).await?;
             print_site(&site);
-            println!("\n{}", script_tag(&site.id));
+            if !site.hostnames.is_empty() {
+                println!("\n{}", script_tag(&site.id));
+            }
             Ok(done("Site created."))
         }
         SiteCommands::Update {
             id,
             name,
             hostnames,
+            app_identifiers,
             project,
         } => {
-            let input = AnalyticsSiteInput { name, hostnames };
+            let input = AnalyticsSiteInput {
+                name,
+                hostnames,
+                app_identifiers,
+            };
             if input == AnalyticsSiteInput::default() {
-                return Err(anyhow!("Pass --name or --hostnames."));
+                return Err(anyhow!("Pass --name, --hostnames or --app-identifiers."));
             }
             let site = update_site(env, token, &project_id(env, project)?, &id, &input).await?;
             print_site(&site);
@@ -269,6 +301,8 @@ fn report_params<'a>(site: &'a str, query: &'a AnalyticsReportQuery) -> Vec<(&'a
         ("utm_source", &query.utm_source),
         ("utm_medium", &query.utm_medium),
         ("utm_campaign", &query.utm_campaign),
+        ("platform", &query.platform),
+        ("app_version", &query.app_version),
     ] {
         if let Some(value) = value {
             params.push((name, value.as_str()));
@@ -294,7 +328,9 @@ fn print_site(site: &AnalyticsSite) {
         "{} {} ({})",
         site.id,
         style(&site.name).bold(),
-        site.hostnames.join(", ")
+        [site.hostnames.as_slice(), site.app_identifiers.as_slice()]
+            .concat()
+            .join(", ")
     );
 }
 

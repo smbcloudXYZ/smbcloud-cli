@@ -559,8 +559,11 @@ struct AnalyticsSitesListArgs {
 struct AnalyticsSiteCreateArgs {
     /// Display name.
     name: String,
-    /// Host names the site is served on, such as `example.com`.
-    hostnames: Vec<String>,
+    /// Host names a website is served on, such as `example.com`.
+    hostnames: Option<Vec<String>>,
+    /// Bundle or package identifiers of a native app, such as `com.example.app`.
+    /// Pass this, `hostnames`, or both.
+    app_identifiers: Option<Vec<String>>,
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
 }
@@ -573,6 +576,8 @@ struct AnalyticsSiteUpdateArgs {
     name: Option<String>,
     /// Host names. Replaces the existing list.
     hostnames: Option<Vec<String>>,
+    /// App identifiers. Replaces the existing list.
+    app_identifiers: Option<Vec<String>>,
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
 }
@@ -599,6 +604,11 @@ struct AnalyticsReportArgs {
     utm_medium: Option<String>,
     /// Only visits with this utm_campaign.
     utm_campaign: Option<String>,
+    /// Only an app's events from this platform: ios, android, android_tv,
+    /// macos, windows or linux.
+    platform: Option<String>,
+    /// Only an app's events from this version.
+    app_version: Option<String>,
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
 }
@@ -1621,8 +1631,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Add a website to GresIQ Analytics. Returns the site and the script tag its \
-                       pages need.",
+        description = "Add a website or native app to GresIQ Analytics. Returns it, with the \
+                       script tag a website's pages need. An app sends its own events.",
         annotations(
             title = "Add Analytics Site",
             read_only_hint = false,
@@ -1638,12 +1648,15 @@ impl SmbMcpServer {
             crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
         let input = smbcloud_model::analytics::AnalyticsSiteInput {
             name: Some(args.name),
-            hostnames: Some(args.hostnames),
+            hostnames: args.hostnames,
+            app_identifiers: args.app_identifiers,
         };
         let site = crate::analytics::create_site(self.environment, &token, &project, &input)
             .await
             .map_err(to_error_data)?;
-        let script_tag = crate::analytics::script_tag(&site.id);
+        // An app sends its own events and must not load the script.
+        let script_tag =
+            (!site.hostnames.is_empty()).then(|| crate::analytics::script_tag(&site.id));
         json_result(&serde_json::json!({ "site": site, "script_tag": script_tag }))
     }
 
@@ -1666,6 +1679,7 @@ impl SmbMcpServer {
         let input = smbcloud_model::analytics::AnalyticsSiteInput {
             name: args.name,
             hostnames: args.hostnames,
+            app_identifiers: args.app_identifiers,
         };
         let site =
             crate::analytics::update_site(self.environment, &token, &project, &args.id, &input)
@@ -1714,6 +1728,8 @@ impl SmbMcpServer {
             utm_source: args.utm_source,
             utm_medium: args.utm_medium,
             utm_campaign: args.utm_campaign,
+            platform: args.platform,
+            app_version: args.app_version,
         };
         let report =
             crate::analytics::report(self.environment, &token, &project, &args.site, &query)
