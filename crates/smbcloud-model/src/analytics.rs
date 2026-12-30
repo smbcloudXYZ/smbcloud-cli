@@ -1,15 +1,18 @@
-//! GresIQ Analytics: a project's websites and their traffic reports.
+//! GresIQ Analytics: a project's websites and apps, and their reports.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A website whose visits are counted.
+/// A website or native app whose use is counted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnalyticsSite {
     pub id: String,
     pub name: String,
     #[serde(default)]
     pub hostnames: Vec<String>,
+    /// Bundle or package identifiers of native apps.
+    #[serde(default)]
+    pub app_identifiers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -29,6 +32,8 @@ pub struct AnalyticsSiteInput {
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hostnames: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_identifiers: Option<Vec<String>>,
 }
 
 /// Visitors are counted per day, so a range adds them up: someone who came on
@@ -66,13 +71,14 @@ pub struct AnalyticsReport {
     pub site: AnalyticsReportSite,
     pub from: String,
     pub to: String,
-    /// Later than `from` when a UTM filter reaches back past what is kept.
+    /// Later than `from` when a filter reaches back past what is kept.
     pub complete_from: String,
     #[serde(default)]
     pub filters: BTreeMap<String, String>,
     pub totals: AnalyticsCounts,
     pub daily: Vec<AnalyticsDay>,
-    /// Keyed by dimension: `path`, `referrer_host`, the `utm_*` fields, `cta`.
+    /// Keyed by dimension: `path`, `referrer_host`, the `utm_*` fields, `cta`,
+    /// `platform`, `app_version`.
     pub top: BTreeMap<String, Vec<AnalyticsValue>>,
 }
 
@@ -89,6 +95,8 @@ pub struct AnalyticsReportQuery {
     pub utm_source: Option<String>,
     pub utm_medium: Option<String>,
     pub utm_campaign: Option<String>,
+    pub platform: Option<String>,
+    pub app_version: Option<String>,
 }
 
 #[cfg(test)]
