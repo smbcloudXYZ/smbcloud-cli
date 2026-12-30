@@ -190,6 +190,20 @@ not a separate MCP-specific shape.
 | --- | --- | --- |
 | `me` | _(none)_ | The authenticated user. |
 
+### Onboarding
+
+A few questions about the signed-in person, and what to do next. The same
+operations are available as `smb onboarding show|update|skip`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `onboarding_show` | _(none)_ | The answers so far, the open questions and the next steps. Each step says whether it is done, the tool and command that do it, its console page, and whether only the person can do it. |
+| `onboarding_update` | `full_name`, `purpose`, `company_name`, `website`, `team_size`, `current_provider`, `building`, `first_product`, `skipped`, `getting_started_hidden` (all optional) | The same, after saving. Save only what the person said. |
+
+A phone number, permission to email, passwords and connected logins are set by
+the person in the console. The tools do not accept them, and say only whether a
+phone number was given.
+
 ### Projects
 
 | Tool | Arguments | Returns |

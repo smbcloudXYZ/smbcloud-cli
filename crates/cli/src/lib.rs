@@ -20,6 +20,7 @@ pub mod interface;
 #[path = "cloud-mail/mod.rs"]
 pub mod mail;
 pub mod mcp;
+pub mod onboarding;
 pub mod project;
 pub mod run;
 mod session_config;
