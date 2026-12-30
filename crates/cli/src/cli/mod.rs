@@ -1,7 +1,7 @@
 use {
     crate::{
         account, admin_settings, analytics, cloud_auth, domains, flags, gresiq, mail, project, run,
-        tenant,
+        storage, tenant,
     },
     clap::{Args, Parser, Subcommand, ValueEnum},
     smbcloud_network::environment::Environment,
@@ -167,6 +167,11 @@ pub enum Commands {
     Gresiq {
         #[clap(subcommand)]
         command: gresiq::Commands,
+    },
+    #[clap(about = "Manage a project's smbCloud Storage: its server key and buckets.")]
+    Storage {
+        #[clap(subcommand)]
+        command: storage::Commands,
     },
     #[clap(about = "Manage smbCloud Mail.")]
     Mail {

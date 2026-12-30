@@ -348,6 +348,20 @@ struct GresiqAppCreateArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct StorageAppArgs {
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct StorageBucketArgs {
+    /// The bucket name: 3 to 63 lowercase letters, digits and hyphens.
+    name: String,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct AdminSettingsListArgs {
     /// Only this namespace, for example `mail`.
     namespace: Option<String>,
@@ -1584,6 +1598,86 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&apps)
+    }
+
+    #[tool(
+        description = "Show a project's smbCloud Storage app: its buckets and what they hold, and the last four characters of its server key. Returns JSON.",
+        annotations(title = "Show Storage App", read_only_hint = true)
+    )]
+    async fn storage_app_show(
+        &self,
+        Parameters(args): Parameters<StorageAppArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let app = crate::storage::get_app(self.environment, &token, &project)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&app)
+    }
+
+    #[tool(
+        description = "Create a project's smbCloud Storage app. A project has at most one; asking again returns it. Issue its server key with `smb storage rotate-key` in a terminal. Returns JSON.",
+        annotations(
+            title = "Create Storage App",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn storage_app_create(
+        &self,
+        Parameters(args): Parameters<StorageAppArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let app = crate::storage::create_app(self.environment, &token, &project)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&app)
+    }
+
+    #[tool(
+        description = "Create a bucket in a project's smbCloud Storage app.",
+        annotations(
+            title = "Create Storage Bucket",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn storage_bucket_create(
+        &self,
+        Parameters(args): Parameters<StorageBucketArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        crate::storage::create_bucket(self.environment, &token, &project, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "created": args.name }))
+    }
+
+    #[tool(
+        description = "Delete an empty bucket from a project's smbCloud Storage app.",
+        annotations(
+            title = "Delete Storage Bucket",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn storage_bucket_delete(
+        &self,
+        Parameters(args): Parameters<StorageBucketArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        crate::storage::delete_bucket(self.environment, &token, &project, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "deleted": args.name }))
     }
 
     #[tool(
@@ -3885,6 +3979,10 @@ mod tests {
             "run_runner_tags_set",
             "gresiq_app_list",
             "gresiq_app_create",
+            "storage_app_show",
+            "storage_app_create",
+            "storage_bucket_create",
+            "storage_bucket_delete",
             "analytics_sites_list",
             "analytics_site_create",
             "analytics_site_update",
@@ -4106,7 +4204,7 @@ mod tests {
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 13);
+        assert_eq!(checked, 14);
     }
 
     #[test]
@@ -4129,7 +4227,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 34] = [
+        const READ_ONLY: [&str; 35] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -4162,6 +4260,7 @@ mod tests {
             "project_list",
             "project_show",
             "run_runners_list",
+            "storage_app_show",
             "tenant_list",
             "tenant_show",
         ];

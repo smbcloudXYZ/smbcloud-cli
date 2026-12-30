@@ -23,6 +23,7 @@ pub mod mcp;
 pub mod project;
 pub mod run;
 mod session_config;
+pub mod storage;
 pub mod tenant;
 mod token;
 pub mod ui;
