@@ -104,6 +104,17 @@ use {
     },
 };
 
+/// Who a command run for a tool call acts as.
+#[derive(Clone, Copy)]
+enum ChildAccount {
+    /// Picked for this session, so the command uses it and no other.
+    Chosen(i32),
+    /// The session's account, which one remembered for the project overrides.
+    Session(i32),
+    /// Nothing to pass on: no stored account, or a deploy token.
+    AsIs,
+}
+
 /// The smbCloud MCP server. Holds the environment selected on the command line
 /// so every tool talks to the same API host and on-disk state dir.
 pub struct SmbMcpServer {
@@ -158,6 +169,14 @@ impl SmbMcpServer {
         Accounts::dir(self.environment)
             .and_then(|dir| Accounts::load(&dir))
             .map_err(to_error_data)
+    }
+
+    fn child_account(&self) -> ChildAccount {
+        match account_context::named() {
+            Some(id) if self.session.chosen() => ChildAccount::Chosen(id),
+            Some(id) => ChildAccount::Session(id),
+            None => ChildAccount::AsIs,
+        }
     }
 
     fn access_token(&self) -> Result<String, ErrorData> {
@@ -1528,14 +1547,25 @@ fn check_init_shape(args: &ProjectInitArgs) -> Result<(), ErrorData> {
 /// `account` is passed on, or the child would act as the active account.
 async fn run_cli_subcommand(
     environment: Environment,
-    account: Option<i32>,
+    account: ChildAccount,
     cwd: &Path,
     args: &[&str],
 ) -> Result<CallToolResult, ErrorData> {
     let executable = std::env::current_exe().map_err(to_error_data)?;
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    command
         .args(["-e", environment.to_str(), "--ci"])
-        .args(account.map(|id| format!("--account={id}")))
+        .env_remove(account_context::SESSION_ENV);
+    match account {
+        ChildAccount::Chosen(id) => {
+            command.arg(format!("--account={id}"));
+        }
+        ChildAccount::Session(id) => {
+            command.env(account_context::SESSION_ENV, id.to_string());
+        }
+        ChildAccount::AsIs => {}
+    }
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -4567,8 +4597,8 @@ impl SmbMcpServer {
         // A server started with a deploy token deploys with it, unless an account
         // was picked. Then the child reports that the two contradict each other.
         let account = match env_token() {
-            Some(_) if !self.session.chosen() => None,
-            _ => account_context::named(),
+            Some(_) if !self.session.chosen() => ChildAccount::AsIs,
+            _ => self.child_account(),
         };
         run_cli_subcommand(self.environment, account, &directory, &command).await
     }
@@ -4591,7 +4621,7 @@ impl SmbMcpServer {
         self.access_token()?;
         let directory = require_directory(&args.cwd)?;
         require_smb_config(&directory)?;
-        let account = account_context::named();
+        let account = self.child_account();
         run_cli_subcommand(self.environment, account, &directory, &["migrate"]).await
     }
 }

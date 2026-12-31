@@ -168,6 +168,12 @@ to several accounts ([Multiple accounts](./accounts.md)):
 - **`account_list`** shows them and which one the session acts as.
 - **`account_use`** changes it for this session only.
 
+`deploy` and `migrate` use the account remembered for the project, unless you
+chose one with `account_use` or locked the server. If nothing is remembered and
+the session's account cannot open the project, they stop and name the account to
+pass to `account_use`. The tools never ask and never remember a choice
+themselves.
+
 To lock a server to one account, name it where the client starts the server.
 `account_use` is then refused, and `account_list` shows only that account:
 
