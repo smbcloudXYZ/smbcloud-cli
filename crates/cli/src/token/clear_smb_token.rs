@@ -5,14 +5,15 @@ use {
     std::fs,
 };
 
-/// Forget the credentials in use: the active account (the next one, if any,
-/// takes over) or, with no accounts stored, the legacy token file. Other
-/// accounts stay signed in.
+/// Forget the credentials in use: the active account or, with no accounts
+/// stored, the legacy token file. Other accounts stay signed in, but none takes
+/// over: whoever signs out must not carry on as somebody else.
 pub fn clear_smb_token(env: Environment) -> Result<()> {
     let dir = Accounts::dir(env)?;
     Accounts::update(&dir, |accounts| {
         if let Some((id, _)) = accounts.active() {
-            accounts.remove(id);
+            accounts.accounts.remove(&id);
+            accounts.active = None;
         }
         Ok(())
     })?;

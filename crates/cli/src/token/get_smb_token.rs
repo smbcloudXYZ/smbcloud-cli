@@ -11,6 +11,11 @@ pub fn get_smb_token(env: Environment) -> Result<String> {
     if let Some(token) = active_account_token(env) {
         return Ok(token);
     }
+    if smb_token_file_path(env).is_none() && !Accounts::load(&Accounts::dir(env)?)?.is_empty() {
+        return Err(anyhow!(
+            "No account is active. Run `smb switch <email>` to pick one."
+        ));
+    }
     if let Some(path) = smb_token_file_path(env) {
         std::fs::read_to_string(path).map_err(|e| {
             debug!("Error while reading token: {}", e);
