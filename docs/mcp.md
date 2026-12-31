@@ -308,6 +308,12 @@ tenant is bootstrapped on signup and isn't user-managed.
 | `tenant_member_set_role` | `id`, `user`, `role` (`owner`, `admin` or `member`) | The member with the new role. Only an owner can change or make an owner. |
 | `tenant_member_removal` | `id`, `user` | What removal would change: projects that move to another owner, tokens they created, mailboxes. Changes nothing. |
 | `tenant_member_remove` | `id`, `user` | Confirmation. **Destructive**: their access ends. With your own user ID you leave the tenant. |
+| `tenant_transfer_list` | _(none)_ | Tenants offered to you for transfer. |
+| `tenant_transfer_show` | `id` | The tenant's open transfer: from, to, status (0 pending, 1 accepted) and what the current owner is afterwards (0 member, 1 removed). |
+| `tenant_transfer_start` | `id`, `email`, `old_owner` (`member` or `removed`, optional) | The offer. Emails the new owner. Owners only. |
+| `tenant_transfer_accept` | `id` | The accepted transfer. You join as an owner. |
+| `tenant_transfer_complete` | `id` | The completed transfer. **Destructive**: billing moves to you and the old owner steps down. Add a payment method in the web console first if the tenant is billed. |
+| `tenant_transfer_cancel` | `id` | The cancelled transfer. |
 | `payment_method_list` | `id` | The tenant's saved payment methods (card, Link, PayPal), default marked. Adding one is web-console only. |
 | `payment_method_set_default` | `id`, `method` | Confirmation. Changes which method new charges use. |
 | `payment_method_remove` | `id`, `method` | Confirmation. **Destructive**: the method can only be re-added in the web console. |

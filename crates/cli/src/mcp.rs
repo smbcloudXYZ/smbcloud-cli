@@ -17,6 +17,7 @@
 
 use crate::mail::render::mail_inbox_next_steps;
 use {
+    crate::tenant::tenant_client::TransferAction,
     crate::{
         account::lib::is_logged_in,
         cli::McpScope,
@@ -123,6 +124,24 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&status)
+    }
+
+    async fn act_on_transfer(
+        &self,
+        tenant_id: String,
+        action: TransferAction,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let transfer = crate::tenant::tenant_client::act_on_transfer(
+            self.environment,
+            client(),
+            token,
+            tenant_id,
+            action,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&transfer)
     }
 
     fn access_token(&self) -> Result<String, ErrorData> {
@@ -745,6 +764,25 @@ struct TenantMemberRoleArgs {
     user: String,
     /// The new role: `owner`, `admin` or `member`.
     role: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferListArgs {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferArgs {
+    /// The tenant ID whose open transfer to act on.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferStartArgs {
+    /// The tenant ID to hand over.
+    id: String,
+    /// The new owner's email address.
+    email: String,
+    /// What the current owner is afterwards: `member` (the default) or `removed`.
+    old_owner: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3108,6 +3146,127 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List the tenants offered to the signed-in user for transfer. Status is \
+                       0 pending or 1 accepted.",
+        annotations(title = "List Tenant Transfer Offers", read_only_hint = true)
+    )]
+    async fn tenant_transfer_list(
+        &self,
+        Parameters(_args): Parameters<TenantTransferListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let offers =
+            crate::tenant::tenant_client::get_transfer_offers(self.environment, client(), token)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&offers)
+    }
+
+    #[tool(
+        description = "Show a tenant's open transfer: who it is from and to, its status (0 \
+                       pending, 1 accepted) and what the current owner is afterwards (0 \
+                       member, 1 removed).",
+        annotations(title = "Show Tenant Transfer", read_only_hint = true)
+    )]
+    async fn tenant_transfer_show(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let transfer =
+            crate::tenant::tenant_client::get_transfer(self.environment, client(), token, args.id)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&transfer)
+    }
+
+    #[tool(
+        description = "Offer an organization tenant, its billing included, to someone by \
+                       email. Only an owner can. It sends them an email, and once they \
+                       complete it the signed-in user stops being an owner, so confirm the \
+                       address with the person first.",
+        annotations(
+            title = "Start Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_start(
+        &self,
+        Parameters(args): Parameters<TenantTransferStartArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let old_owner_after = match args.old_owner {
+            Some(name) => name
+                .parse()
+                .map_err(|message: String| ErrorData::invalid_params(message, None))?,
+            None => Default::default(),
+        };
+        let transfer = crate::tenant::tenant_client::start_transfer(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.email,
+            old_owner_after,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&transfer)
+    }
+
+    #[tool(
+        description = "Accept a tenant offered to the signed-in user. They join as an owner \
+                       next to the current one until the transfer is completed.",
+        annotations(
+            title = "Accept Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn tenant_transfer_accept(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Accept).await
+    }
+
+    #[tool(
+        description = "Complete an accepted transfer as the new owner. Billing moves to their \
+                       payment method, the old cards are removed and the current owner steps \
+                       down. This cannot be undone, so confirm with the person first. If the \
+                       tenant is billed they add a payment method in the web console before.",
+        annotations(
+            title = "Complete Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_complete(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Complete)
+            .await
+    }
+
+    #[tool(
+        description = "Call off or decline a tenant's open transfer. A recipient who had \
+                       accepted goes back to their earlier role, or leaves the tenant.",
+        annotations(
+            title = "Cancel Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_cancel(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Cancel).await
+    }
+
+    #[tool(
         description = "Delete an organization tenant by ID. This is destructive and \
                        irreversible — it cascades to every project, Auth app, and Mail \
                        app the tenant owns. The personal tenant can't be deleted.",
@@ -4358,6 +4517,12 @@ mod tests {
             "tenant_member_set_role",
             "tenant_member_removal",
             "tenant_member_remove",
+            "tenant_transfer_list",
+            "tenant_transfer_show",
+            "tenant_transfer_start",
+            "tenant_transfer_accept",
+            "tenant_transfer_complete",
+            "tenant_transfer_cancel",
             "deploy_plan",
             "deploy_upgrade",
             "billing_portal",
@@ -4650,7 +4815,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 42] = [
+        const READ_ONLY: [&str; 44] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -4693,6 +4858,8 @@ mod tests {
             "tenant_member_list",
             "tenant_member_removal",
             "tenant_show",
+            "tenant_transfer_list",
+            "tenant_transfer_show",
         ];
         let tools = SmbMcpServer::cloud_tool_router().list_all();
         let mut hinted: Vec<&str> = tools
