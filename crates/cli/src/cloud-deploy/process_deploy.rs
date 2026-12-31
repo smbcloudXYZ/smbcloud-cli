@@ -4,7 +4,9 @@ use {
         cli::CommandResult,
         client,
         deploy::{
-            config::{check_project, credentials, get_config, overlay_server_config},
+            config::{
+                check_app_in_project, check_project, credentials, get_config, overlay_server_config,
+            },
             git::remote_deployment_setup,
             hooks,
             process_deploy_artifact::{
@@ -342,11 +344,12 @@ pub async fn process_deploy(
     // When omitted and the root project is a monorepo, prompt the user to pick.
     config = select_project(config, project_name)?;
 
-    overlay_server_config(env, &access_token, &mut config).await;
-
     // Validate that the logged-in user has access to this project before doing
     // any work — applies to every deployment path including vite-spa.
     check_project(env, &access_token, config.project.id).await?;
+    check_app_in_project(env, &access_token, &config.project).await?;
+
+    overlay_server_config(env, &access_token, &mut config).await;
 
     // Apps the server publishes as artifacts deploy over HTTPS: no SSH key,
     // no host pinning, no `me`. Everything else keeps the SSH paths below.
