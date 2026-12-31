@@ -34,15 +34,16 @@ pub async fn migrate_legacy(env: Environment) -> Result<()> {
     let legacy_session = session_config::read_legacy(env).unwrap_or_default();
 
     let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
-    let is_new = !accounts.accounts.contains_key(&user.id);
-    accounts.upsert(user.id, &user.email, &token);
-    if is_new {
-        if let Some(account) = accounts.active_mut() {
-            account.session = legacy_session;
+    Accounts::update(&dir, |accounts| {
+        let is_new = !accounts.accounts.contains_key(&user.id);
+        accounts.upsert(user.id, &user.email, &token);
+        if is_new {
+            if let Some(account) = accounts.active_mut() {
+                account.session = legacy_session;
+            }
         }
-    }
-    accounts.save(&dir)?;
+        Ok(())
+    })?;
     fs::remove_file(path)?;
     Ok(())
 }

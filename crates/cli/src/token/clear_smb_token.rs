@@ -10,11 +10,12 @@ use {
 /// accounts stay signed in.
 pub fn clear_smb_token(env: Environment) -> Result<()> {
     let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
-    if let Some((id, _)) = accounts.active() {
-        accounts.remove(id);
-        accounts.save(&dir)?;
-    }
+    Accounts::update(&dir, |accounts| {
+        if let Some((id, _)) = accounts.active() {
+            accounts.remove(id);
+        }
+        Ok(())
+    })?;
     if let Some(path) = smb_token_file_path(env) {
         fs::remove_file(path)?;
     }
