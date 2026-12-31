@@ -2,7 +2,7 @@ use console::style;
 use smbcloud_model::{
     deploy_plan::{DeployPlan, DeployTier},
     payment_method::PaymentMethod,
-    tenant::Tenant,
+    tenant::{Tenant, TenantMember, TenantMemberRemoval, TenantMemberToken},
 };
 
 fn print_heading(title: &str) {
@@ -54,6 +54,55 @@ pub(crate) fn print_tenant_detail(tenant: &Tenant) {
         );
     }
     print_field("Created at", tenant.created_at.to_rfc3339());
+}
+
+pub(crate) fn print_members(members: &[TenantMember]) {
+    print_heading("Members");
+
+    for member in members {
+        let you = if member.is_you { " (you)" } else { "" };
+        println!(
+            "#{} {} role={}{you}",
+            member.user_id,
+            style(&member.email).bold(),
+            member.role
+        );
+    }
+}
+
+pub(crate) fn print_member_removal(removal: &TenantMemberRemoval) {
+    print_heading("What removal changes");
+
+    if removal.projects.is_empty() {
+        println!("No projects change owner.");
+    } else {
+        println!("These projects move to another owner:");
+        for project in &removal.projects {
+            println!("  #{} {}", project.id, project.name);
+        }
+    }
+    if removal.projects.iter().any(|project| project.ssh_deploys) {
+        println!(
+            "{}",
+            style("Some of them deploy to a server from CI. Add the new owner's SSH key to the server, or those deploys fail.").yellow()
+        );
+    }
+    print_tokens("CI tokens they created keep working", &removal.ci_tokens);
+    print_tokens(
+        "Deploy tokens they created keep working",
+        &removal.deploy_tokens,
+    );
+    if !removal.mailboxes.is_empty() {
+        print_field("Mailboxes that stay theirs", removal.mailboxes.join(", "));
+    }
+}
+
+fn print_tokens(label: &str, tokens: &[TenantMemberToken]) {
+    if tokens.is_empty() {
+        return;
+    }
+    let names: Vec<&str> = tokens.iter().map(|token| token.name.as_str()).collect();
+    print_field(label, names.join(", "));
 }
 
 pub(crate) fn print_deploy_plan(plan: &DeployPlan) {

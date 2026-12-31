@@ -724,6 +724,30 @@ struct TenantDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMembersArgs {
+    /// The tenant ID whose members to list.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMemberArgs {
+    /// The tenant ID.
+    id: String,
+    /// The member's user ID, from `tenant_member_list`.
+    user: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMemberRoleArgs {
+    /// The tenant ID.
+    id: String,
+    /// The member's user ID, from `tenant_member_list`.
+    user: String,
+    /// The new role: `owner`, `admin` or `member`.
+    role: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct TenantDeployPlanArgs {
     /// The tenant ID whose Deploy plan to read.
     id: String,
@@ -2985,6 +3009,105 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List who is in a tenant, as a JSON array of user ID, email, role \
+                       (0 owner, 1 admin, 2 member) and whether it is the signed-in user.",
+        annotations(title = "List Tenant Members", read_only_hint = true)
+    )]
+    async fn tenant_member_list(
+        &self,
+        Parameters(args): Parameters<TenantMembersArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let members =
+            crate::tenant::tenant_client::get_members(self.environment, client(), token, args.id)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&members)
+    }
+
+    #[tool(
+        description = "Change a member's role in a tenant. Only an owner can change or make \
+                       an owner, and a tenant always keeps one. An owner controls billing and \
+                       can delete the tenant, so confirm with the person before making one.",
+        annotations(
+            title = "Change Tenant Member Role",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_member_set_role(
+        &self,
+        Parameters(args): Parameters<TenantMemberRoleArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let role = args
+            .role
+            .parse()
+            .map_err(|message: String| ErrorData::invalid_params(message, None))?;
+        let member = crate::tenant::tenant_client::set_member_role(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+            role,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&member)
+    }
+
+    #[tool(
+        description = "Show what removing a member would change: projects that move to another \
+                       owner, tokens they created that keep working, and mailboxes that stay \
+                       theirs. Changes nothing. Call it before `tenant_member_remove`.",
+        annotations(title = "Preview Member Removal", read_only_hint = true)
+    )]
+    async fn tenant_member_removal(
+        &self,
+        Parameters(args): Parameters<TenantMemberArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let removal = crate::tenant::tenant_client::get_member_removal(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&removal)
+    }
+
+    #[tool(
+        description = "Remove a member from a tenant, or leave it when the user ID is your \
+                       own. Their access to the tenant's projects and apps ends, and their \
+                       projects move to another owner.",
+        annotations(
+            title = "Remove Tenant Member",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_member_remove(
+        &self,
+        Parameters(args): Parameters<TenantMemberArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::tenant::tenant_client::remove_member(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+        )
+        .await
+        .map_err(to_error_data)?;
+        text_result("Member removed.")
+    }
+
+    #[tool(
         description = "Delete an organization tenant by ID. This is destructive and \
                        irreversible — it cascades to every project, Auth app, and Mail \
                        app the tenant owns. The personal tenant can't be deleted.",
@@ -4231,6 +4354,10 @@ mod tests {
             "tenant_update",
             "tenant_delete",
             "tenant_use",
+            "tenant_member_list",
+            "tenant_member_set_role",
+            "tenant_member_removal",
+            "tenant_member_remove",
             "deploy_plan",
             "deploy_upgrade",
             "billing_portal",
@@ -4517,7 +4644,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 40] = [
+        const READ_ONLY: [&str; 42] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -4557,6 +4684,8 @@ mod tests {
             "run_runners_list",
             "storage_app_show",
             "tenant_list",
+            "tenant_member_list",
+            "tenant_member_removal",
             "tenant_show",
         ];
         let tools = SmbMcpServer::cloud_tool_router().list_all();

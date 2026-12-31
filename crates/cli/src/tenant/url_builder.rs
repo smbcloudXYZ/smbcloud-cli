@@ -20,6 +20,47 @@ pub(crate) fn build_tenant_url(
     url_builder.build()
 }
 
+pub(crate) fn build_members_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("members");
+    url_builder.build()
+}
+
+pub(crate) fn build_member_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+    user_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("members");
+    url_builder.add_route(user_id);
+    url_builder.build()
+}
+
+pub(crate) fn build_member_removal_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+    user_id: &str,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("members");
+    url_builder.add_route(user_id);
+    url_builder.add_route("removal");
+    url_builder.build()
+}
+
 pub(crate) fn build_payment_methods_url(
     env: Environment,
     client: (&SmbClient, &str),
@@ -129,6 +170,20 @@ mod tests {
         assert!(
             path(&default).ends_with("/v1/tenants/7/payment_methods/pm_1/default"),
             "{default}"
+        );
+    }
+
+    #[test]
+    fn member_urls_nest_under_the_tenant() {
+        let list = build_members_url(Environment::Production, client(), "7");
+        let one = build_member_url(Environment::Production, client(), "7", "9");
+        let removal = build_member_removal_url(Environment::Production, client(), "7", "9");
+
+        assert!(path(&list).ends_with("/v1/tenants/7/members"), "{list}");
+        assert!(path(&one).ends_with("/v1/tenants/7/members/9"), "{one}");
+        assert!(
+            path(&removal).ends_with("/v1/tenants/7/members/9/removal"),
+            "{removal}"
         );
     }
 

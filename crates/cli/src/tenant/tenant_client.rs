@@ -2,6 +2,7 @@ use crate::tenant::{
     request::request_empty,
     url_builder::{
         build_billing_portal_url, build_deploy_checkout_url, build_deploy_plan_url,
+        build_member_removal_url, build_member_url, build_members_url,
         build_payment_method_default_url, build_payment_method_url, build_payment_methods_url,
         build_tenant_url, build_tenants_url,
     },
@@ -12,7 +13,7 @@ use smbcloud_model::{
     deploy_plan::{BillingUrl, DeployPlan},
     error_codes::ErrorResponse,
     payment_method::{PaymentMethod, PaymentMethodList, PaymentMethodRef},
-    tenant::{Tenant, TenantCreate, TenantUpdate},
+    tenant::{Tenant, TenantCreate, TenantMember, TenantMemberRemoval, TenantRole, TenantUpdate},
 };
 use smbcloud_network::{environment::Environment, network::request};
 use smbcloud_networking::{constants::SMB_USER_AGENT, smb_client::SmbClient};
@@ -84,6 +85,70 @@ pub async fn delete_tenant(
 ) -> Result<(), ErrorResponse> {
     let builder = Client::new()
         .delete(build_tenant_url(env, client, &tenant_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request_empty(builder).await
+}
+
+pub async fn get_members(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<Vec<TenantMember>, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_members_url(env, client, &tenant_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+#[derive(Serialize)]
+struct MemberRoleBody {
+    role: TenantRole,
+}
+
+pub async fn set_member_role(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+    role: TenantRole,
+) -> Result<TenantMember, ErrorResponse> {
+    let builder = Client::new()
+        .patch(build_member_url(env, client, &tenant_id, &user_id))
+        .json(&MemberRoleBody { role })
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// What `remove_member` would change, without changing it.
+pub async fn get_member_removal(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+) -> Result<TenantMemberRemoval, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_member_removal_url(env, client, &tenant_id, &user_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// Removes a member, or leaves the tenant when the user is the signed-in one.
+pub async fn remove_member(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+) -> Result<(), ErrorResponse> {
+    let builder = Client::new()
+        .delete(build_member_url(env, client, &tenant_id, &user_id))
         .header("Authorization", access_token)
         .header("User-agent", SMB_USER_AGENT);
     request_empty(builder).await
