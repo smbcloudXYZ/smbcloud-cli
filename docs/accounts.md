@@ -45,6 +45,13 @@ that only another account can see.
 Everything else that talks to the API (deploys, `smb mcp`, `smb agent`) uses the
 active account, unless you name another one.
 
+## Accounts remembered per project
+
+`smb account projects` lists which account this computer uses to deploy each
+project, and `smb account projects --forget <project id>` removes one. The list
+is kept in `~/.smb/project-accounts.json` as project and account ids, without
+emails or tokens, and nothing about it is written into a repository.
+
 ## Where it is stored
 
 Accounts live in `~/.smb/accounts.json` (`~/.smb-dev/accounts.json` for
