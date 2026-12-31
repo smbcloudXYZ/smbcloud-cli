@@ -7,10 +7,11 @@ use {
             login::process_login, logout::process_logout, me::process_me, process_account,
             session::explain_refusal, switch::process_switch,
         },
+        account_context,
         admin_settings::process_admin_settings,
         agent,
         analytics::process_analytics,
-        cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
+        cli::{AccountUse, AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
         crm::process_crm,
@@ -93,6 +94,15 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    if let Err(e) = choose_account(&cli).await {
+        eprintln!(
+            "{} {}",
+            style("✘".to_string()).for_stderr().red(),
+            style(e).red()
+        );
+        std::process::exit(1);
+    }
+
     if let Some(args) = agent_args {
         match run_agent(cli.environment, args).await {
             Ok(()) => std::process::exit(0),
@@ -143,6 +153,24 @@ async fn main() {
             std::process::exit(1);
         }
     }
+}
+
+/// Apply `--account` or `SMB_ACCOUNT`, before anything reads a token.
+async fn choose_account(cli: &Cli) -> Result<()> {
+    let Some(name) = cli.account.as_deref() else {
+        return Ok(());
+    };
+    match cli.account_use() {
+        AccountUse::None => return Ok(()),
+        AccountUse::Refused => {
+            return Err(anyhow!(
+                "This command does not take --account. Leave it out, or unset SMB_ACCOUNT."
+            ))
+        }
+        AccountUse::ActsOrDeployToken => account_context::refuse_deploy_token()?,
+        AccountUse::Acts => {}
+    }
+    account_context::name_account(cli.environment, name).await
 }
 
 /// The smbCloud agent: setup, the model list, the ACP server or the terminal UI.

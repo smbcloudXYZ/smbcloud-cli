@@ -35,6 +35,11 @@ pub struct Cli {
     #[arg(short, long, env = "ENVIRONMENT", default_value = "production")]
     pub environment: Environment,
 
+    /// Act as this logged-in account (its email or id) without switching to it.
+    /// With --mcp or `smb agent`, the session is locked to it.
+    #[arg(long, global = true, env = "SMB_ACCOUNT", value_name = "ACCOUNT")]
+    pub account: Option<String>,
+
     /// Log level: trace, debug, info, warn, error, off
     #[clap(short, long, global = true)]
     pub log_level: Option<String>,
@@ -298,7 +303,45 @@ pub struct AgentArgs {
     pub yolo: bool,
 }
 
+/// What naming an account means for a command.
+#[derive(Debug, PartialEq, Eq)]
+pub enum AccountUse {
+    /// The command acts as the account.
+    Acts,
+    /// The same, but the command would also read a deploy token.
+    ActsOrDeployToken,
+    /// The command touches no account, or shows all of them.
+    None,
+    /// The command changes which accounts are logged in, and names them itself.
+    Refused,
+}
+
 impl Cli {
+    pub fn account_use(&self) -> AccountUse {
+        use account::cli::Commands as AccountCommands;
+
+        // --mcp ignores the subcommand.
+        if self.mcp {
+            return AccountUse::Acts;
+        }
+        match &self.command {
+            None | Some(Commands::ControlKit { .. }) => AccountUse::None,
+            Some(Commands::Login {} | Commands::Logout { .. } | Commands::Switch { .. }) => {
+                AccountUse::Refused
+            }
+            Some(Commands::Account { command }) => match command {
+                AccountCommands::List {} => AccountUse::None,
+                AccountCommands::Signup {}
+                | AccountCommands::Login {}
+                | AccountCommands::Logout { .. }
+                | AccountCommands::Switch { .. }
+                | AccountCommands::Forgot {} => AccountUse::Refused,
+            },
+            Some(Commands::Deploy { .. } | Commands::Env { .. }) => AccountUse::ActsOrDeployToken,
+            Some(_) => AccountUse::Acts,
+        }
+    }
+
     /// The `smb agent` arguments, when that is the command. The agent has its own
     /// interface, so it refuses the global --mcp and --tui. clap cannot express a
     /// conflict between a global flag and a subcommand's flag.
@@ -384,6 +427,36 @@ mod tests {
             .expect("automation MCP arguments should parse");
 
         assert_eq!(cli.mcp_scope, McpScope::Automation);
+    }
+
+    fn parse(arguments: &[&str]) -> Cli {
+        Cli::try_parse_from(arguments).expect("the arguments should parse")
+    }
+
+    #[test]
+    fn the_account_can_be_named_before_or_after_the_command() {
+        for arguments in [
+            ["smb", "--account", "me@example.com", "me"],
+            ["smb", "me", "--account", "me@example.com"],
+        ] {
+            assert_eq!(parse(&arguments).account.as_deref(), Some("me@example.com"));
+        }
+    }
+
+    #[test]
+    fn commands_that_change_the_logins_refuse_a_named_account() {
+        for (arguments, expected) in [
+            (vec!["smb", "me"], AccountUse::Acts),
+            (vec!["smb", "deploy"], AccountUse::ActsOrDeployToken),
+            (vec!["smb", "--mcp"], AccountUse::Acts),
+            (vec!["smb", "account", "list"], AccountUse::None),
+            (vec!["smb", "login"], AccountUse::Refused),
+            (vec!["smb", "logout"], AccountUse::Refused),
+            (vec!["smb", "switch"], AccountUse::Refused),
+            (vec!["smb", "account", "logout"], AccountUse::Refused),
+        ] {
+            assert_eq!(parse(&arguments).account_use(), expected, "{arguments:?}");
+        }
     }
 
     fn agent_args(arguments: &[&str]) -> Option<AgentArgs> {

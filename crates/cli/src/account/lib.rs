@@ -1,6 +1,7 @@
 use {
     crate::{
-        accounts::Accounts, client, private_file, token::smb_token_file_path::smb_token_file_path,
+        account_context, accounts::Accounts, client, private_file,
+        token::smb_token_file_path::smb_token_file_path,
     },
     anyhow::{anyhow, Result},
     console::style,
@@ -272,12 +273,14 @@ fn write_legacy_token(dir: &std::path::Path, token: &str) -> Result<()> {
     Ok(())
 }
 
-/// Whether anything is signed in: an active account or a legacy token file.
+/// Whether there is a login to act with: an account or a legacy token file.
 pub fn is_logged_in(env: Environment) -> bool {
     if let Ok(dir) = Accounts::dir(env) {
         if let Ok(accounts) = Accounts::load(&dir) {
-            if accounts.active().is_some() {
-                return true;
+            match account_context::current(&accounts) {
+                Ok(Some(_)) => return true,
+                Ok(None) => {}
+                Err(_) => return false,
             }
         }
     }

@@ -1,17 +1,25 @@
 use {
-    crate::{accounts::Accounts, token::smb_token_file_path::smb_token_file_path},
+    crate::{account_context, accounts::Accounts, token::smb_token_file_path::smb_token_file_path},
     anyhow::{anyhow, Result},
     log::debug,
     smbcloud_network::environment::Environment,
 };
 
-/// The token to use: the active account's, else the pre-multi-account `token`
-/// file.
+/// The token to use: the named or active account's, else the pre-multi-account
+/// `token` file. An unreadable `accounts.json` is an error, because that file may
+/// hold someone else's login.
 pub fn get_smb_token(env: Environment) -> Result<String> {
-    if let Some(token) = active_account_token(env) {
-        return Ok(token);
+    let accounts = Accounts::load(&Accounts::dir(env)?)?;
+    if let Some((_, account)) = account_context::current(&accounts)? {
+        if account.token.is_empty() {
+            return Err(anyhow!(
+                "The login of {} has no token. Run `smb login` to renew it.",
+                account.email
+            ));
+        }
+        return Ok(account.token.clone());
     }
-    if smb_token_file_path(env).is_none() && !Accounts::load(&Accounts::dir(env)?)?.is_empty() {
+    if smb_token_file_path(env).is_none() && !accounts.is_empty() {
         return Err(anyhow!(
             "No account is active. Run `smb switch <email>` to pick one."
         ));
@@ -24,13 +32,4 @@ pub fn get_smb_token(env: Environment) -> Result<String> {
     } else {
         Err(anyhow!("You are not logged in. Run `smb login` first."))
     }
-}
-
-fn active_account_token(env: Environment) -> Option<String> {
-    let dir = Accounts::dir(env).ok()?;
-    let accounts = Accounts::load(&dir).ok()?;
-    accounts
-        .active()
-        .map(|(_, account)| account.token.clone())
-        .filter(|token| !token.is_empty())
 }
