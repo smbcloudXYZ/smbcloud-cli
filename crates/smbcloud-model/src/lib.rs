@@ -1,4 +1,5 @@
 pub mod account;
+pub mod analytics;
 pub mod app;
 pub mod app_auth;
 pub mod artifact_deployment;
@@ -15,6 +16,7 @@ pub mod gresiq;
 pub mod login;
 pub mod mail;
 pub mod oauth;
+pub mod onboarding;
 pub mod payment_method;
 pub mod project;
 pub mod repository;
