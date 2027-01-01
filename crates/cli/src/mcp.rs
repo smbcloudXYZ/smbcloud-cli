@@ -550,6 +550,50 @@ struct FlagsDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct CrmIdArgs {
+    /// The CRM's id, from `crm_list`.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmCreateArgs {
+    /// Project ID, from `crm_projects`.
+    project_id: i64,
+    /// Name of the CRM.
+    name: String,
+    /// True only when the person says their team may contact its own users.
+    confirm_contact: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmRenameArgs {
+    /// The CRM's id.
+    id: String,
+    /// The new name.
+    name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmDeleteArgs {
+    /// The CRM's id.
+    id: String,
+    /// The CRM's name, to confirm.
+    name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmSettingSetArgs {
+    /// The CRM's id.
+    id: String,
+    /// The setting name, from `crm_settings_list`.
+    key: String,
+    /// The new value. An empty string clears it.
+    value: String,
+    /// Required for a setting marked `danger`, after the person agreed.
+    confirm: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct AnalyticsSitesListArgs {
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
@@ -1905,6 +1949,162 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         text_result("Flag deleted.")
+    }
+
+    // ── CRM ──────────────────────────────────────────────────────────────
+
+    #[tool(
+        description = "List the smbCloud CRMs of the signed-in person's teams, as JSON.",
+        annotations(title = "List CRMs", read_only_hint = true)
+    )]
+    async fn crm_list(&self) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crms = crate::crm::list_crms(self.environment, &token)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crms)
+    }
+
+    #[tool(
+        description = "Show one smbCloud CRM as JSON.",
+        annotations(title = "Show CRM", read_only_hint = true)
+    )]
+    async fn crm_show(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crm = crate::crm::show_crm(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "List the projects you manage and what stops each from having a CRM, as JSON.",
+        annotations(title = "List CRM Projects", read_only_hint = true)
+    )]
+    async fn crm_projects(&self) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let projects = crate::crm::list_projects(self.environment, &token)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&projects)
+    }
+
+    #[tool(
+        description = "Create a CRM for a project, fed by the users of its Auth app. Ask the \
+                       person to confirm their team may contact those users before setting \
+                       `confirm_contact`. A CRM is a paid product.",
+        annotations(title = "Create CRM", read_only_hint = false, destructive_hint = false)
+    )]
+    async fn crm_create(
+        &self,
+        Parameters(args): Parameters<CrmCreateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let input = smbcloud_model::crm::CrmCreate {
+            project_id: args.project_id,
+            name: args.name,
+            confirm_contact: args.confirm_contact,
+        };
+        let crm = crate::crm::create_crm(self.environment, &token, &input)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "Rename a CRM.",
+        annotations(title = "Rename CRM", read_only_hint = false, destructive_hint = false)
+    )]
+    async fn crm_rename(
+        &self,
+        Parameters(args): Parameters<CrmRenameArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crm = crate::crm::rename_crm(self.environment, &token, &args.id, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "Delete a CRM with its leads, drafts and history. `name` must be the \
+                       CRM's name. This cannot be undone.",
+        annotations(title = "Delete CRM", read_only_hint = false, destructive_hint = true)
+    )]
+    async fn crm_delete(
+        &self,
+        Parameters(args): Parameters<CrmDeleteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::crm::delete_crm(self.environment, &token, &args.id, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        text_result("CRM deleted.")
+    }
+
+    #[tool(
+        description = "List a CRM's settings as JSON: sender, limits and switches.",
+        annotations(title = "List CRM Settings", read_only_hint = true)
+    )]
+    async fn crm_settings_list(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let settings = crate::crm::list_settings(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&settings)
+    }
+
+    #[tool(
+        description = "Change one CRM setting. A setting marked `danger`, such as turning on \
+                       sending, also needs `confirm: true` and the person's agreement.",
+        annotations(
+            title = "Change CRM Setting",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn crm_setting_set(
+        &self,
+        Parameters(args): Parameters<CrmSettingSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::crm::set_setting(
+            self.environment,
+            &token,
+            &args.id,
+            &args.key,
+            &args.value,
+            args.confirm.unwrap_or(false),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&setting)
+    }
+
+    #[tool(
+        description = "Bring a CRM's leads up to date. Returns how many were added, verified, \
+                       closed and reopened. It does not return lead details or send anything.",
+        annotations(
+            title = "Sync CRM Leads",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn crm_leads_sync(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let result = crate::crm::sync_leads(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&result)
     }
 
     // ── Platform settings (admin) ────────────────────────────────────────
@@ -3971,6 +4171,15 @@ mod tests {
             "flags_get",
             "flags_upsert",
             "flags_delete",
+            "crm_list",
+            "crm_show",
+            "crm_projects",
+            "crm_create",
+            "crm_rename",
+            "crm_delete",
+            "crm_settings_list",
+            "crm_setting_set",
+            "crm_leads_sync",
             "admin_settings_list",
             "admin_settings_get",
             "admin_settings_changes",
@@ -4183,7 +4392,7 @@ mod tests {
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 13);
+        assert_eq!(checked, 14);
     }
 
     #[test]
@@ -4206,7 +4415,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 35] = [
+        const READ_ONLY: [&str; 39] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
@@ -4214,6 +4423,10 @@ mod tests {
             "analytics_sites_list",
             "auth_sending_show",
             "cloudflare_connection_show",
+            "crm_list",
+            "crm_projects",
+            "crm_settings_list",
+            "crm_show",
             "deploy_plan",
             "deployment_show",
             "deployments",

@@ -1,7 +1,7 @@
 use {
     crate::{
-        account, admin_settings, analytics, cloud_auth, domains, flags, gresiq, mail, onboarding,
-        project, run, tenant,
+        account, admin_settings, analytics, cloud_auth, crm, domains, flags, gresiq, mail,
+        onboarding, project, run, tenant,
     },
     clap::{Args, Parser, Subcommand, ValueEnum},
     smbcloud_network::environment::Environment,
@@ -152,6 +152,11 @@ pub enum Commands {
     Admin {
         #[clap(subcommand)]
         command: AdminCommands,
+    },
+    #[clap(about = "Manage your team's smbCloud CRM.")]
+    Crm {
+        #[clap(subcommand)]
+        command: crm::Commands,
     },
     #[clap(about = "Search for, buy and list domain names.")]
     Domains {

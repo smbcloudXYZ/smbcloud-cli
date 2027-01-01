@@ -3,6 +3,7 @@ pub mod analytics;
 pub mod app;
 pub mod app_auth;
 pub mod artifact_deployment;
+pub mod crm;
 pub mod deploy_config;
 pub mod deploy_config_update;
 pub mod deploy_plan;
