@@ -5,9 +5,9 @@ use crate::{
         cli::{Commands, InboxCommands, MessageCommands},
         current_project::{resolve_optional_project_id, resolve_required_project_id},
         render::{
-            print_inbox_receipt, print_mail_app_detail, print_mail_apps, print_mail_inbox_detail,
-            print_mail_message_detail, print_mail_messages, print_mail_test_delivery,
-            print_sent_email,
+            mail_inbox_next_steps, print_inbox_receipt, print_mail_app_detail, print_mail_apps,
+            print_mail_inbox_detail, print_mail_message_detail, print_mail_messages,
+            print_mail_test_delivery, print_next_steps, print_sent_email,
         },
         send::{send_mail, OutboundEmail, SentMail},
     },
@@ -268,6 +268,7 @@ async fn process_mail_inbox_new(
 
     spinner.stop_and_persist(&succeed_symbol(), succeed_message("Created."));
     print_mail_inbox_detail(&mail_inbox);
+    print_next_steps(&mail_inbox_next_steps(&mail_inbox));
 
     Ok(done_result("Mail inbox created."))
 }
