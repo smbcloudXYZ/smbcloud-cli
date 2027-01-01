@@ -483,8 +483,40 @@ A Mail app owns one domain's mail routing; it belongs to a project.
 | `mail_list` | `project_id` (optional, defaults to the selected project) | The user's Mail apps. |
 | `mail_show` | `id` | A single Mail app by ID. |
 | `mail_new` | `name`, `domain`, `project_id` (optional), `aws_region` (optional) | The created Mail app. |
-| `mail_update` | `id`, `name`/`domain`/`aws_region` (at least one) | The updated Mail app. |
+| `mail_update` | `id`, `name`/`domain`/`aws_region`/`sender_legal_name`/`sender_postal_address` (at least one) | The updated Mail app. |
 | `mail_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+
+### Mail lists, broadcasts and sequences
+
+Marketing broadcasts reach only contacts who said yes. A service notice, made by
+passing `service_reason`, is for the person's own account and must not promote
+anything.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `mail_audience_list` | `app_id` | The app's contact lists. |
+| `mail_audience_new` | `app_id`, `name`, `description` (optional) | The created list. |
+| `mail_audience_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+| `mail_contact_list` | `audience_id` | The contacts and their consent. |
+| `mail_contact_add` | `audience_id`, `email`, `first_name`/`last_name` (optional) | The created contact. |
+| `mail_contact_import` | `audience_id`, `text` (`email,first_name,last_name` lines) | Counts of created, skipped and invalid. |
+| `mail_contact_delete` | `id` | Confirmation. **Destructive.** |
+| `mail_broadcast_list` | `app_id` | The app's broadcasts. |
+| `mail_broadcast_show` | `id` | The broadcast and, once sent, delivery numbers. |
+| `mail_broadcast_new` | `app_id`, `audience_id`, `from_email`, `subject`, `body_html`/`body_text`, `from_name`/`service_reason` (optional) | The saved draft. Nothing is sent. |
+| `mail_broadcast_update` | `id`, any draft field, `marketing` (optional) | The updated broadcast. |
+| `mail_broadcast_check` | `id` | Recipient and skipped counts, and the rendered email. |
+| `mail_broadcast_test` | `id` | Sends to the signed-in user only. |
+| `mail_broadcast_send` | `id`, `expected_recipients`, `scheduled_at` (optional) | The queued or scheduled broadcast. **Cannot be taken back.** |
+| `mail_broadcast_cancel` | `id` | The canceled broadcast. |
+| `mail_broadcast_delete` | `id` | Confirmation. |
+| `mail_sequence_list` | `app_id` | The sequences with their emails. |
+| `mail_sequence_new` | `app_id`, `name`, `from_email`, `service_reason`, `steps` (one or two), `from_name` (optional) | The created sequence. |
+| `mail_sequence_update` | `id`, any of the above, `status` (`active` or `paused`) | The updated sequence. |
+| `mail_sequence_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+
+Consent cannot be claimed through MCP. Import it with
+`smb mail contact import --consent-source … --consented-at …`.
 
 ### Sending email
 

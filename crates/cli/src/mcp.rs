@@ -41,7 +41,9 @@ use {
     },
     anyhow::{anyhow, Result},
     rmcp::{
-        handler::server::{tool::ToolCallContext, wrapper::Parameters, ServerHandler},
+        handler::server::{
+            router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters, ServerHandler,
+        },
         model::{
             CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
             ListResourcesResult, MetaObject, PaginatedRequestParams, ReadResourceRequestParams,
@@ -122,6 +124,8 @@ pub struct SmbMcpServer {
     session: McpSession,
 }
 
+#[path = "mcp_mail_marketing.rs"]
+mod mcp_mail_marketing;
 #[path = "mcp_xcrs.rs"]
 mod mcp_xcrs;
 
@@ -918,6 +922,12 @@ struct MailAppUpdateArgs {
     domain: Option<String>,
     #[serde(default)]
     aws_region: Option<String>,
+    /// Who sends the marketing mail, printed at its foot.
+    #[serde(default)]
+    sender_legal_name: Option<String>,
+    /// Their postal address, printed at the foot too.
+    #[serde(default)]
+    sender_postal_address: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1602,7 +1612,14 @@ async fn run_cli_subcommand(
     Ok(result)
 }
 
-#[tool_router(router = cloud_tool_router, vis = "pub(crate)")]
+impl SmbMcpServer {
+    /// Every cloud tool: the ones below plus those kept in their own files.
+    pub(crate) fn cloud_tool_router() -> ToolRouter<Self> {
+        Self::core_tool_router() + Self::mail_marketing_tool_router()
+    }
+}
+
+#[tool_router(router = core_tool_router)]
 impl SmbMcpServer {
     #[tool(
         description = "Get the authenticated smbCloud user's account info. \
@@ -3511,7 +3528,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Update a Mail app's name, domain, and/or AWS region by ID. Returns the updated Mail app as JSON.",
+        description = "Update a Mail app's name, domain, AWS region and/or the sender details \
+                       printed on marketing mail. Returns the updated Mail app as JSON.",
         annotations(
             title = "Update Mail App",
             read_only_hint = false,
@@ -3527,11 +3545,13 @@ impl SmbMcpServer {
             name: args.name,
             domain: args.domain,
             aws_region: args.aws_region,
-            ..Default::default()
+            sender_legal_name: args.sender_legal_name,
+            sender_postal_address: args.sender_postal_address,
         };
         if update.is_empty() {
             return Err(invalid_request(
-                "Specify at least one of name, domain, or aws_region.",
+                "Specify at least one of name, domain, aws_region, sender_legal_name, or \
+                 sender_postal_address.",
             ));
         }
         let mail_app = update_mail_app(self.environment, client(), token, args.id, update)
@@ -4808,6 +4828,26 @@ mod tests {
             "mail_send",
             "mail_message_list",
             "mail_message_show",
+            "mail_audience_list",
+            "mail_audience_new",
+            "mail_audience_delete",
+            "mail_contact_list",
+            "mail_contact_add",
+            "mail_contact_import",
+            "mail_contact_delete",
+            "mail_broadcast_list",
+            "mail_broadcast_show",
+            "mail_broadcast_new",
+            "mail_broadcast_update",
+            "mail_broadcast_check",
+            "mail_broadcast_test",
+            "mail_broadcast_send",
+            "mail_broadcast_cancel",
+            "mail_broadcast_delete",
+            "mail_sequence_list",
+            "mail_sequence_new",
+            "mail_sequence_update",
+            "mail_sequence_delete",
             "auth_app_list",
             "auth_app_show",
             "auth_app_new",
@@ -5065,7 +5105,7 @@ mod tests {
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
             checked += 1;
         }
-        assert_eq!(checked, 15);
+        assert_eq!(checked, 19);
     }
 
     #[test]
@@ -5088,7 +5128,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 47] = [
+        const READ_ONLY: [&str; 53] = [
             "account_list",
             "admin_settings_changes",
             "admin_settings_get",
@@ -5118,9 +5158,15 @@ mod tests {
             "frontend_app_show",
             "godaddy_connection_show",
             "gresiq_app_list",
+            "mail_audience_list",
+            "mail_broadcast_check",
+            "mail_broadcast_list",
+            "mail_broadcast_show",
+            "mail_contact_list",
             "mail_list",
             "mail_message_list",
             "mail_message_show",
+            "mail_sequence_list",
             "mail_show",
             "me",
             "namecheap_connection_show",
