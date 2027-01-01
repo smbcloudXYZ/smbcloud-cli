@@ -1,5 +1,5 @@
 use clap::Subcommand;
-use smbcloud_model::deploy_plan::DEPLOY_PAID_PLANS;
+use smbcloud_model::{deploy_plan::DEPLOY_PAID_PLANS, tenant::MEMBER_ROLES};
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -26,6 +26,11 @@ pub enum Commands {
     Delete {
         #[clap(short, long, required = true)]
         id: String,
+    },
+    #[clap(about = "List a tenant's members, change their roles, remove them or leave.")]
+    Members {
+        #[clap(subcommand)]
+        command: MemberCommands,
     },
     #[clap(about = "List a tenant's saved payment methods. Add one in the web console.")]
     PaymentMethods {
@@ -76,5 +81,39 @@ pub enum Commands {
     Use {
         #[clap(short, long, required = true)]
         id: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum MemberCommands {
+    #[clap(about = "List who is in a tenant.")]
+    List {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+    },
+    #[clap(about = "Change a member's role. Only an owner can change or make an owner.")]
+    SetRole {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The member's user ID, from `members list`.
+        #[clap(short, long, required = true)]
+        user: String,
+        #[clap(short, long, required = true, value_parser = MEMBER_ROLES)]
+        role: String,
+    },
+    #[clap(
+        about = "Remove a member, or leave with your own user ID. Without --yes, shows what would change."
+    )]
+    Remove {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The member's user ID, from `members list`.
+        #[clap(short, long, required = true)]
+        user: String,
+        #[clap(long, help = "Confirm the removal.")]
+        yes: bool,
     },
 }

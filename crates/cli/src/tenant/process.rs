@@ -2,12 +2,16 @@ use crate::{
     cli::CommandResult,
     client,
     tenant::{
-        cli::Commands,
-        render::{print_deploy_plan, print_payment_methods, print_tenant_detail, print_tenants},
+        cli::{Commands, MemberCommands},
+        render::{
+            print_deploy_plan, print_member_removal, print_members, print_payment_methods,
+            print_tenant_detail, print_tenants,
+        },
         tenant_client::{
             create_tenant, delete_payment_method, delete_tenant, get_deploy_plan,
-            get_payment_methods, get_tenant, get_tenants, open_billing_portal,
-            set_default_payment_method, start_deploy_checkout, update_tenant,
+            get_member_removal, get_members, get_payment_methods, get_tenant, get_tenants,
+            open_billing_portal, remove_member, set_default_payment_method, set_member_role,
+            start_deploy_checkout, update_tenant,
         },
     },
     token::get_smb_token::get_smb_token,
@@ -18,7 +22,7 @@ use crate::{
     },
 };
 use anyhow::{anyhow, Result};
-use smbcloud_model::tenant::{TenantCreate, TenantKind, TenantUpdate};
+use smbcloud_model::tenant::{TenantCreate, TenantKind, TenantRole, TenantUpdate};
 use smbcloud_network::environment::Environment;
 use spinners::Spinner;
 
@@ -29,6 +33,7 @@ pub async fn process_tenant(env: Environment, commands: Commands) -> Result<Comm
         Commands::New { name } => process_tenant_new(env, name).await,
         Commands::Update { id, name } => process_tenant_update(env, id, name).await,
         Commands::Delete { id } => process_tenant_delete(env, id).await,
+        Commands::Members { command } => process_members(env, command).await,
         Commands::PaymentMethods { id } => process_payment_methods(env, id).await,
         Commands::PaymentMethodDefault { id, method } => {
             process_payment_method_default(env, id, method).await
@@ -41,6 +46,91 @@ pub async fn process_tenant(env: Environment, commands: Commands) -> Result<Comm
         Commands::Billing { id } => process_billing(env, id).await,
         Commands::Use { id } => process_tenant_use(env, id).await,
     }
+}
+
+async fn process_members(env: Environment, command: MemberCommands) -> Result<CommandResult> {
+    match command {
+        MemberCommands::List { id } => process_member_list(env, id).await,
+        MemberCommands::SetRole { id, user, role } => {
+            process_member_set_role(env, id, user, role).await
+        }
+        MemberCommands::Remove { id, user, yes } => process_member_remove(env, id, user, yes).await,
+    }
+}
+
+async fn process_member_list(env: Environment, id: String) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let mut spinner = loading_spinner("Loading members");
+
+    let members = get_members(env, client(), access_token, tenant_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
+    print_members(&members);
+
+    Ok(done_result("Done."))
+}
+
+async fn process_member_set_role(
+    env: Environment,
+    id: String,
+    user: String,
+    role: String,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let user_id = normalize_required("User id", user)?;
+    let role: TenantRole = role.parse().map_err(api_error)?;
+    let mut spinner = loading_spinner("Changing role");
+
+    let member = set_member_role(env, client(), access_token, tenant_id, user_id, role)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Changed."));
+    Ok(done_result(&format!(
+        "{} is now {}.",
+        member.email, member.role
+    )))
+}
+
+async fn process_member_remove(
+    env: Environment,
+    id: String,
+    user: String,
+    yes: bool,
+) -> Result<CommandResult> {
+    let access_token = get_smb_token(env)?;
+    let tenant_id = normalize_required("Tenant id", id)?;
+    let user_id = normalize_required("User id", user)?;
+    let mut spinner = loading_spinner("Checking what removal changes");
+
+    let removal = get_member_removal(
+        env,
+        client(),
+        access_token.clone(),
+        tenant_id.clone(),
+        user_id.clone(),
+    )
+    .await
+    .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
+    print_member_removal(&removal);
+
+    if !yes {
+        return Err(anyhow!("Nothing was changed. Pass --yes to remove them."));
+    }
+
+    let mut spinner = loading_spinner("Removing member");
+    remove_member(env, client(), access_token, tenant_id, user_id)
+        .await
+        .map_err(api_error)?;
+
+    spinner.stop_and_persist(&succeed_symbol(), succeed_message("Removed."));
+    Ok(done_result("Member removed."))
 }
 
 async fn process_deploy_plan(env: Environment, id: String) -> Result<CommandResult> {
