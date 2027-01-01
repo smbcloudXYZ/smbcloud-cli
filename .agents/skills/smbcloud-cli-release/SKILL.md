@@ -93,10 +93,11 @@ intended change.
 
 The Claude plugin directory tracks `main`, so every release sends it a new version.
 
-- If an appeal on the current version is still open, do not release: a new version
-  closes it.
-- The plugin's images must match the version that is live in the directory, or that
-  version is refused. See "What the directory checks" in `docs/claude-plugin.md`.
+- Never hold a CLI release for the directory's review or for an open appeal, even
+  though a new version closes the appeal.
+- The directory refuses a version whose images differ from the live one. Its listing
+  then stays on the last approved version. Mention it and carry on. See "What the
+  directory checks" in `docs/claude-plugin.md`.
 
 ### Minor or major release
 
