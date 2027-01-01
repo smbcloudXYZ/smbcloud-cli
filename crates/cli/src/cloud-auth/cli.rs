@@ -1,4 +1,4 @@
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -37,11 +37,45 @@ pub enum Commands {
         #[clap(long, required = true)]
         id: String,
     },
+    #[clap(about = "How an Auth app's sign-in pages and emails look.")]
+    Branding {
+        #[clap(subcommand)]
+        command: BrandingCommands,
+    },
     #[clap(about = "Set up the domain an Auth app sends mail from: its support email's.")]
     Sending {
         #[clap(subcommand)]
         command: SendingCommands,
     },
+}
+
+#[derive(Subcommand)]
+pub enum BrandingCommands {
+    #[clap(about = "Show the name, logo and accent colour.")]
+    Show {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+    },
+    #[clap(about = "Change the name, logo or accent colour. Only what you pass changes.")]
+    Set {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
+        #[clap(long, help = "Name shown on the sign-in pages.")]
+        name: Option<String>,
+        #[clap(long, help = "An https:// image URL.")]
+        logo_url: Option<String>,
+        #[clap(long, help = "#rgb or #rrggbb.")]
+        accent_color: Option<String>,
+        #[clap(long, value_enum, help = "Go back to the default. Repeatable.")]
+        clear: Vec<BrandingField>,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum BrandingField {
+    Name,
+    LogoUrl,
+    AccentColor,
 }
 
 #[derive(Subcommand)]

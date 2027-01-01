@@ -519,6 +519,8 @@ users; it belongs to a project.
 | `auth_app_new` | `name`, `project_id` (optional), `support_email` (optional) | The created Auth app. |
 | `auth_app_update` | `id`, `name`/`support_email` (at least one) | The updated Auth app. |
 | `auth_app_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+| `auth_branding_show` | `id` | The name, logo URL and accent colour of the sign-in pages and emails. |
+| `auth_branding_set` | `id`, `name`/`logo_url`/`accent_color` (at least one; `""` restores the default) | The saved values. Live at once. |
 | `auth_sending_show` | `id` | The sending domain (the support email's): its DNS records, and whether it is verified and allowed. |
 | `auth_sending_setup` | `id` | Registers the domain and returns the records to publish. The team must have verified the domain or its parent. |
 | `auth_sending_publish` | `id` | Writes the records into the team's Namecheap zone, leaving MX and SPF alone. Login from `NAMECHEAP_API_USER` and `NAMECHEAP_API_KEY` in the server's environment, else the team's saved one. |

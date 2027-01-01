@@ -57,7 +57,7 @@ use {
     },
     smbcloud_model::{
         app::{AppCreate, AppType, DeployRepoCreate, RepoKind},
-        app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
+        app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate, BrandingUpdate},
         deploy_config::DeployConfig,
         deploy_config_update::DeployConfigUpdate,
         mail::{
@@ -1021,6 +1021,36 @@ struct AuthAppUpdateArgs {
     name: Option<String>,
     #[serde(default)]
     support_email: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthBrandingShowArgs {
+    /// The Auth app ID.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthBrandingSetArgs {
+    /// The Auth app ID.
+    id: String,
+    /// Name shown on the sign-in pages. An empty string goes back to the default.
+    #[serde(default)]
+    name: Option<String>,
+    /// An https:// image URL. An empty string removes the logo.
+    #[serde(default)]
+    logo_url: Option<String>,
+    /// #rgb or #rrggbb. An empty string goes back to the default.
+    #[serde(default)]
+    accent_color: Option<String>,
+}
+
+fn branding_result(auth_app: &AuthApp) -> Result<CallToolResult, ErrorData> {
+    json_result(&serde_json::json!({
+        "id": auth_app.id,
+        "brand_display_name": auth_app.brand_display_name,
+        "brand_logo_url": auth_app.brand_logo_url,
+        "brand_accent_color": auth_app.brand_accent_color,
+    }))
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3749,6 +3779,60 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "Show how an Auth app's sign-in pages and emails look: name, logo URL and \
+                       accent colour. Null means the default.",
+        annotations(title = "Show Auth Branding", read_only_hint = true)
+    )]
+    async fn auth_branding_show(
+        &self,
+        Parameters(args): Parameters<AuthBrandingShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let auth_app =
+            crate::cloud_auth::auth_app::get_auth_app(self.environment, client(), token, args.id)
+                .await
+                .map_err(to_error_data)?;
+        branding_result(&auth_app)
+    }
+
+    #[tool(
+        description = "Change an Auth app's name, logo URL or accent colour on its sign-in pages \
+                       and emails. Only the fields passed change. Live as soon as it returns.",
+        annotations(
+            title = "Set Auth Branding",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn auth_branding_set(
+        &self,
+        Parameters(args): Parameters<AuthBrandingSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let update = BrandingUpdate {
+            brand_display_name: args.name,
+            brand_logo_url: args.logo_url,
+            brand_accent_color: args.accent_color,
+        };
+        if update.is_empty() {
+            return Err(invalid_request(
+                "Specify at least one of name, logo_url or accent_color.",
+            ));
+        }
+        update.validate().map_err(invalid_request)?;
+        let token = self.access_token()?;
+        let auth_app = crate::cloud_auth::auth_app::update_auth_app_branding(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            update,
+        )
+        .await
+        .map_err(to_error_data)?;
+        branding_result(&auth_app)
+    }
+
+    #[tool(
         description = "Delete an Auth app by ID. This is destructive and irreversible — its \
                        OAuth clients and configuration are removed.",
         annotations(
@@ -4543,6 +4627,8 @@ mod tests {
             "auth_app_new",
             "auth_app_update",
             "auth_app_delete",
+            "auth_branding_show",
+            "auth_branding_set",
             "auth_sending_show",
             "auth_sending_setup",
             "auth_sending_publish",
@@ -4815,12 +4901,13 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 44] = [
+        const READ_ONLY: [&str; 45] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "analytics_report",
             "analytics_sites_list",
+            "auth_branding_show",
             "auth_sending_show",
             "cloudflare_connection_show",
             "crm_list",
