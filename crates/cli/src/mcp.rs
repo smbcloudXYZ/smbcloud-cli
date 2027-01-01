@@ -1033,6 +1033,10 @@ struct AuthBrandingShowArgs {
 struct AuthBrandingSetArgs {
     /// The Auth app ID.
     id: String,
+    /// An OAuth client ID (auc_…) to change that client's own branding instead
+    /// of the Auth app's. See auth_clients_list.
+    #[serde(default)]
+    client: Option<String>,
     /// Name shown on the sign-in pages. An empty string goes back to the default.
     #[serde(default)]
     name: Option<String>,
@@ -1044,13 +1048,19 @@ struct AuthBrandingSetArgs {
     accent_color: Option<String>,
 }
 
-fn branding_result(auth_app: &AuthApp) -> Result<CallToolResult, ErrorData> {
-    json_result(&serde_json::json!({
+fn branding_value(auth_app: &AuthApp) -> serde_json::Value {
+    serde_json::json!({
         "id": auth_app.id,
         "brand_display_name": auth_app.brand_display_name,
         "brand_logo_url": auth_app.brand_logo_url,
         "brand_accent_color": auth_app.brand_accent_color,
-    }))
+    })
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthClientsListArgs {
+    /// The Auth app ID.
+    id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -3780,7 +3790,9 @@ impl SmbMcpServer {
 
     #[tool(
         description = "Show how an Auth app's sign-in pages and emails look: name, logo URL and \
-                       accent colour. Null means the default.",
+                       accent colour. Null means the default. Each entry in `clients` is an \
+                       OAuth client; its non-null brand fields replace the app's on that \
+                       client's pages.",
         annotations(title = "Show Auth Branding", read_only_hint = true)
     )]
     async fn auth_branding_show(
@@ -3788,16 +3800,52 @@ impl SmbMcpServer {
         Parameters(args): Parameters<AuthBrandingShowArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         let token = self.access_token()?;
-        let auth_app =
-            crate::cloud_auth::auth_app::get_auth_app(self.environment, client(), token, args.id)
-                .await
-                .map_err(to_error_data)?;
-        branding_result(&auth_app)
+        let auth_app = crate::cloud_auth::auth_app::get_auth_app(
+            self.environment,
+            client(),
+            token.clone(),
+            args.id.clone(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        let clients = crate::cloud_auth::auth_app::get_auth_clients(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        let mut branding = branding_value(&auth_app);
+        branding["clients"] = serde_json::json!(clients);
+        json_result(&branding)
+    }
+
+    #[tool(
+        description = "List an Auth app's OAuth clients: client ID, name, redirect URIs and \
+                       their own branding. These are public clients with no secret.",
+        annotations(title = "List Auth Clients", read_only_hint = true)
+    )]
+    async fn auth_clients_list(
+        &self,
+        Parameters(args): Parameters<AuthClientsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let clients = crate::cloud_auth::auth_app::get_auth_clients(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&clients)
     }
 
     #[tool(
         description = "Change an Auth app's name, logo URL or accent colour on its sign-in pages \
-                       and emails. Only the fields passed change. Live as soon as it returns.",
+                       and emails, or one OAuth client's with `client`. Only the fields passed \
+                       change. Live as soon as it returns.",
         annotations(
             title = "Set Auth Branding",
             read_only_hint = false,
@@ -3820,6 +3868,19 @@ impl SmbMcpServer {
         }
         update.validate().map_err(invalid_request)?;
         let token = self.access_token()?;
+        if let Some(client_id) = args.client {
+            let updated = crate::cloud_auth::auth_app::update_auth_client_branding(
+                self.environment,
+                client(),
+                token,
+                args.id,
+                &client_id,
+                update,
+            )
+            .await
+            .map_err(to_error_data)?;
+            return json_result(&updated);
+        }
         let auth_app = crate::cloud_auth::auth_app::update_auth_app_branding(
             self.environment,
             client(),
@@ -3829,7 +3890,7 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        branding_result(&auth_app)
+        json_result(&branding_value(&auth_app))
     }
 
     #[tool(
@@ -4629,6 +4690,7 @@ mod tests {
             "auth_app_delete",
             "auth_branding_show",
             "auth_branding_set",
+            "auth_clients_list",
             "auth_sending_show",
             "auth_sending_setup",
             "auth_sending_publish",
@@ -4901,13 +4963,14 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 45] = [
+        const READ_ONLY: [&str; 46] = [
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "analytics_report",
             "analytics_sites_list",
             "auth_branding_show",
+            "auth_clients_list",
             "auth_sending_show",
             "cloudflare_connection_show",
             "crm_list",

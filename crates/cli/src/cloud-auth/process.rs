@@ -3,11 +3,14 @@ use crate::{
     client,
     cloud_auth::{
         auth_app::{
-            create_auth_app, delete_auth_app, get_auth_app, get_auth_apps, update_auth_app,
-            update_auth_app_branding,
+            create_auth_app, delete_auth_app, get_auth_app, get_auth_apps, get_auth_clients,
+            update_auth_app, update_auth_app_branding, update_auth_client_branding,
         },
-        cli::{BrandingCommands, BrandingField, Commands, SendingCommands},
-        render::{print_auth_app_detail, print_auth_apps, print_branding, print_sending_status},
+        cli::{BrandingCommands, BrandingField, ClientsCommands, Commands, SendingCommands},
+        render::{
+            print_auth_app_detail, print_auth_apps, print_auth_clients, print_branding,
+            print_client_branding, print_sending_status,
+        },
         sending::{
             change_sending, login_from_environment_or_prompt, publish_to_namecheap, sending_status,
             SendingAction,
@@ -38,6 +41,7 @@ pub async fn process_cloud_auth(env: Environment, commands: Commands) -> Result<
         } => process_auth_app_update(env, id, name, support_email).await,
         Commands::Delete { id } => process_auth_app_delete(env, id).await,
         Commands::Branding { command } => process_branding(env, command).await,
+        Commands::Clients { command } => process_clients(env, command).await,
         Commands::Sending { command } => process_sending(env, command).await,
     }
 }
@@ -166,31 +170,70 @@ async fn process_auth_app_delete(env: Environment, id: String) -> Result<Command
 }
 
 async fn process_branding(env: Environment, command: BrandingCommands) -> Result<CommandResult> {
-    let auth_app = match command {
+    match command {
         BrandingCommands::Show { id } => {
             let id = normalize_required("Auth app id", id)?;
             let access_token = get_smb_token(env)?;
-            get_auth_app(env, client(), access_token, id)
+            let auth_app = get_auth_app(env, client(), access_token.clone(), id.clone())
                 .await
-                .map_err(api_error)?
+                .map_err(api_error)?;
+            let clients = get_auth_clients(env, client(), access_token, id)
+                .await
+                .map_err(api_error)?;
+            print_branding(&auth_app);
+            print_client_branding(&clients);
         }
         BrandingCommands::Set {
             id,
+            client_id,
             name,
             logo_url,
             accent_color,
             clear,
         } => {
             let id = normalize_required("Auth app id", id)?;
+            let client_id = client_id
+                .map(|value| normalize_required("OAuth client id", value))
+                .transpose()?;
             let update = branding_update(name, logo_url, accent_color, &clear)?;
             let access_token = get_smb_token(env)?;
-            update_auth_app_branding(env, client(), access_token, id, update)
-                .await
-                .map_err(api_error)?
+            match client_id {
+                Some(client_id) => {
+                    let updated = update_auth_client_branding(
+                        env,
+                        client(),
+                        access_token,
+                        id,
+                        &client_id,
+                        update,
+                    )
+                    .await
+                    .map_err(api_error)?;
+                    print_client_branding(&[updated]);
+                }
+                None => {
+                    let auth_app =
+                        update_auth_app_branding(env, client(), access_token, id, update)
+                            .await
+                            .map_err(api_error)?;
+                    print_branding(&auth_app);
+                }
+            }
         }
-    };
+    }
 
-    print_branding(&auth_app);
+    Ok(done_result("Done."))
+}
+
+async fn process_clients(env: Environment, command: ClientsCommands) -> Result<CommandResult> {
+    let ClientsCommands::List { id } = command;
+    let id = normalize_required("Auth app id", id)?;
+    let access_token = get_smb_token(env)?;
+    let clients = get_auth_clients(env, client(), access_token, id)
+        .await
+        .map_err(api_error)?;
+
+    print_auth_clients(&clients);
     Ok(done_result("Done."))
 }
 
