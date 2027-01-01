@@ -73,6 +73,7 @@ impl ProjectAccounts {
         let mut file = tempfile::NamedTempFile::new_in(dir).with_context(context)?;
         file.write_all(serde_json::to_string_pretty(&all)?.as_bytes())
             .with_context(context)?;
+        file.as_file().sync_all().with_context(context)?;
         file.persist(&path).with_context(context)?;
         Ok(changed)
     }
