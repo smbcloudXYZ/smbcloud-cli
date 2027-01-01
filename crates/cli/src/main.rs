@@ -14,6 +14,7 @@ use {
         cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
+        crm::process_crm,
         deploy::{
             env_vars::process_env,
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
@@ -23,6 +24,7 @@ use {
         flags::process_flags,
         gresiq::process_gresiq,
         mail::process::process_mail,
+        onboarding::process_onboarding,
         project::{crud_create::process_project_init, process::process_project},
         run::process_run,
         storage::process_storage,
@@ -265,6 +267,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Admin {
             command: AdminCommands::Settings { command },
         }) => process_admin_settings(cli.environment, command).await,
+        Some(Commands::Crm { command }) => process_crm(cli.environment, command).await,
         Some(Commands::Domains { command }) => process_domains(cli.environment, command).await,
         Some(Commands::Analytics { command }) => process_analytics(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
@@ -272,6 +275,9 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Storage { command }) => process_storage(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,
         Some(Commands::Auth { command }) => process_cloud_auth(cli.environment, command).await,
+        Some(Commands::Onboarding { command }) => {
+            process_onboarding(cli.environment, command).await
+        }
         Some(Commands::Project { command }) => process_project(cli.environment, command).await,
         Some(Commands::Run { command }) => process_run(cli.environment, command).await,
         Some(Commands::Tenant { command }) => process_tenant(cli.environment, command).await,

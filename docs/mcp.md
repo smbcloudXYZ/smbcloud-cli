@@ -5,7 +5,7 @@ assistant or agent (Claude Desktop, Claude Code, Cursor, Codex, or any other
 MCP-capable client) can deploy apps, send email and manage your smbCloud
 projects, tenants, Mail apps and Auth apps without you leaving the chat to run
 `smb` commands by hand. Start it with `smb --mcp`; it speaks standard MCP over
-stdio and exposes 50 tools covering the account, project, deploy, tenant, Flags,
+stdio and exposes tools covering the account, project, deploy, tenant, Flags,
 Run, GresIQ, Mail, and Auth surfaces.
 
 Don't have an assistant to connect? `smb agent` is the same tool set with an
@@ -190,6 +190,20 @@ not a separate MCP-specific shape.
 | --- | --- | --- |
 | `me` | _(none)_ | The authenticated user. |
 
+### Onboarding
+
+A few questions about the signed-in person, and what to do next. The same
+operations are available as `smb onboarding show|update|skip`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `onboarding_show` | _(none)_ | The answers so far, the open questions and the next steps. Each step says whether it is done, the tool and command that do it, its console page, and whether only the person can do it. |
+| `onboarding_update` | `full_name`, `purpose`, `company_name`, `website`, `team_size`, `current_provider`, `building`, `first_product`, `skipped`, `getting_started_hidden` (all optional) | The same, after saving. Save only what the person said. |
+
+A phone number, permission to email, passwords and connected logins are set by
+the person in the console. The tools do not accept them, and say only whether a
+phone number was given.
+
 ### Projects
 
 | Tool | Arguments | Returns |
@@ -327,6 +341,29 @@ project selected with `project_use`. The same operations are available as
 | `flags_get` | `key`, `project_id` (optional) | A single flag. |
 | `flags_upsert` | `key`, `project_id`, `name`, `description`, `on`, `overridable`, `emails`, `domains`, `percent` (all optional) | The created or changed flag. Only the fields you pass change, and `emails` and `domains` replace the existing list. |
 | `flags_delete` | `key`, `project_id` (optional) | Confirmation. **Destructive**: apps that read the flag stop seeing it. |
+
+### CRM
+
+smbCloud CRM follows up on the users of a project's Auth app. It is a paid
+product, one per team. These are for the team's owners and admins, and its
+members can read. The same operations are available as
+`smb crm list|show|projects|create|rename|delete|settings|sync`.
+
+Two things are left out on purpose. A person approves each email on the CRM
+site. An agent reads leads through the CRM's own MCP address, shown in its
+settings, which masks email addresses.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `crm_list` | _(none)_ | The CRMs of your teams. |
+| `crm_show` | `id` | One CRM. |
+| `crm_projects` | _(none)_ | Projects you manage, each with what stops it from having a CRM. |
+| `crm_create` | `project_id`, `name`, `confirm_contact` | The new CRM. |
+| `crm_rename` | `id`, `name` | The renamed CRM. |
+| `crm_delete` | `id`, `name` | Confirmation. **Destructive and irreversible**: leads, drafts and history go with it. |
+| `crm_settings_list` | `id` | The CRM's settings. |
+| `crm_setting_set` | `id`, `key`, `value`, `confirm` (optional) | The changed setting. Some settings need `confirm`. |
+| `crm_leads_sync` | `id` | Counts of leads added, verified, closed and reopened. |
 
 ### Run runners
 

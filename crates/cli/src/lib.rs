@@ -10,6 +10,7 @@ pub mod cli;
 #[path = "cloud-auth/mod.rs"]
 pub mod cloud_auth;
 pub mod controlkit;
+pub mod crm;
 #[path = "cloud-deploy/mod.rs"]
 pub mod deploy;
 pub mod domains;
@@ -20,6 +21,7 @@ pub mod interface;
 #[path = "cloud-mail/mod.rs"]
 pub mod mail;
 pub mod mcp;
+pub mod onboarding;
 pub mod project;
 pub mod run;
 mod session_config;
