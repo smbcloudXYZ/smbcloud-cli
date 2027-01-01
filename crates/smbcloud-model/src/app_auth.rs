@@ -24,6 +24,12 @@ pub struct AuthApp {
     pub apple_oauth_configured: Option<bool>,
     /// Whether an Apple OAuth client secret has been stored.
     pub apple_oauth_secret_present: Option<bool>,
+    /// Name shown on the hosted sign-in pages and auth emails. Unset means `name`.
+    pub brand_display_name: Option<String>,
+    /// Logo on the hosted sign-in pages and auth emails.
+    pub brand_logo_url: Option<String>,
+    /// Button and link colour there, as `#rgb` or `#rrggbb`.
+    pub brand_accent_color: Option<String>,
     #[serde(with = "ar_date_format")]
     pub created_at: DateTime<Utc>,
     #[serde(with = "ar_date_format")]
@@ -61,6 +67,49 @@ pub struct AuthAppUpdate {
 impl AuthAppUpdate {
     pub fn is_empty(&self) -> bool {
         self.name.is_none() && self.support_email.is_none()
+    }
+}
+
+/// A change to how the hosted sign-in pages look. `None` leaves a field as it
+/// is; an empty string clears it, so the default applies again.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct BrandingUpdate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand_display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand_logo_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brand_accent_color: Option<String>,
+}
+
+impl BrandingUpdate {
+    pub fn is_empty(&self) -> bool {
+        self.brand_display_name.is_none()
+            && self.brand_logo_url.is_none()
+            && self.brand_accent_color.is_none()
+    }
+
+    /// The API's own rules, checked before sending.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if let Some(url) = self.brand_logo_url.as_deref() {
+            let valid = url.is_empty()
+                || url
+                    .strip_prefix("https://")
+                    .is_some_and(|rest| !rest.is_empty());
+            if !valid {
+                return Err("The logo URL has to start with https://.");
+            }
+        }
+        if let Some(color) = self.brand_accent_color.as_deref() {
+            let valid = color.is_empty()
+                || color.strip_prefix('#').is_some_and(|hex| {
+                    matches!(hex.len(), 3 | 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
+                });
+            if !valid {
+                return Err("The accent colour has to be #rgb or #rrggbb.");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -175,6 +224,39 @@ mod tests {
         assert!(!serde_json::to_string(&auth_app)?.contains("client-secret"));
         assert!(!format!("{auth_app:?}").contains("client-secret"));
         Ok(())
+    }
+
+    #[test]
+    fn branding_update_sends_only_what_changes() -> Result<(), serde_json::Error> {
+        let update = BrandingUpdate {
+            brand_accent_color: Some("#2a2".to_owned()),
+            brand_logo_url: Some(String::new()),
+            ..Default::default()
+        };
+        assert_eq!(update.validate(), Ok(()));
+        assert_eq!(
+            serde_json::to_value(update)?,
+            json!({ "brand_accent_color": "#2a2", "brand_logo_url": "" })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn branding_update_refuses_what_the_api_would() {
+        for color in ["2a2a2a", "#12", "#gggggg", "red"] {
+            let update = BrandingUpdate {
+                brand_accent_color: Some(color.to_owned()),
+                ..Default::default()
+            };
+            assert!(update.validate().is_err(), "{color}");
+        }
+        for url in ["http://example.com/logo.png", "https://", "logo.png"] {
+            let update = BrandingUpdate {
+                brand_logo_url: Some(url.to_owned()),
+                ..Default::default()
+            };
+            assert!(update.validate().is_err(), "{url}");
+        }
     }
 
     #[test]

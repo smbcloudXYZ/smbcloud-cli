@@ -62,6 +62,20 @@ fn secret_line(auth_app: &AuthApp, show_secret: bool) -> Option<String> {
     })
 }
 
+pub(crate) fn print_branding(auth_app: &AuthApp) {
+    let or_default = |value: &Option<String>| {
+        value
+            .clone()
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "(default)".to_string())
+    };
+
+    print_heading("Branding");
+    print_field("Name", or_default(&auth_app.brand_display_name));
+    print_field("Logo URL", or_default(&auth_app.brand_logo_url));
+    print_field("Accent colour", or_default(&auth_app.brand_accent_color));
+}
+
 pub(crate) fn print_sending_status(status: &SendingDomainStatus) {
     let yes_no = |value: bool| if value { "yes" } else { "no" };
 

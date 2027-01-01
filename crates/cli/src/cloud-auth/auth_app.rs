@@ -5,7 +5,7 @@ use crate::cloud_auth::{
 use reqwest::Client;
 use serde::Serialize;
 use smbcloud_model::{
-    app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
+    app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate, BrandingUpdate},
     error_codes::ErrorResponse,
 };
 use smbcloud_network::{environment::Environment, network::request};
@@ -66,6 +66,21 @@ pub async fn update_auth_app(
     let builder = Client::new()
         .put(build_auth_app_url(env, client, &auth_app_id))
         .json(&AuthAppEnvelope { auth_app })
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+pub async fn update_auth_app_branding(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    auth_app_id: String,
+    branding: BrandingUpdate,
+) -> Result<AuthApp, ErrorResponse> {
+    let builder = Client::new()
+        .put(build_auth_app_url(env, client, &auth_app_id))
+        .json(&AuthAppEnvelope { auth_app: branding })
         .header("Authorization", access_token)
         .header("User-agent", SMB_USER_AGENT);
     request(builder).await
