@@ -110,6 +110,19 @@ pub(crate) fn print_client_branding(clients: &[AuthAppClient]) {
     }
 }
 
+/// After a change: a client left with no values of its own has to be said, or
+/// clearing the last one prints nothing.
+pub(crate) fn print_saved_client_branding(client: &AuthAppClient) {
+    if client_overrides(client).is_empty() {
+        println!(
+            "{} ({}) has no branding of its own and uses the Auth app's.",
+            client.name, client.client_id
+        );
+    } else {
+        print_client_branding(std::slice::from_ref(client));
+    }
+}
+
 fn client_overrides(client: &AuthAppClient) -> Vec<(&'static str, &str)> {
     [
         ("Name", &client.brand_display_name),

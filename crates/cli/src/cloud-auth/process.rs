@@ -9,7 +9,7 @@ use crate::{
         cli::{BrandingCommands, BrandingField, ClientsCommands, Commands, SendingCommands},
         render::{
             print_auth_app_detail, print_auth_apps, print_auth_clients, print_branding,
-            print_client_branding, print_sending_status,
+            print_client_branding, print_saved_client_branding, print_sending_status,
         },
         sending::{
             change_sending, login_from_environment_or_prompt, publish_to_namecheap, sending_status,
@@ -209,7 +209,7 @@ async fn process_branding(env: Environment, command: BrandingCommands) -> Result
                     )
                     .await
                     .map_err(api_error)?;
-                    print_client_branding(&[updated]);
+                    print_saved_client_branding(&updated);
                 }
                 None => {
                     let auth_app =
