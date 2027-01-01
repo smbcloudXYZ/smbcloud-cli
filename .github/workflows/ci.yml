@@ -469,14 +469,12 @@ jobs:
       matrix:
         gem: [auth, model, email]
         ruby: ["3.1", "4.0"]
-        platform: [x86_64-linux, aarch64-linux, arm64-darwin]
+        platform: [x86_64-linux, aarch64-linux]
         include:
           - platform: x86_64-linux
             runner: ubuntu-24.04
           - platform: aarch64-linux
             runner: ubuntu-24.04-arm
-          - platform: arm64-darwin
-            runner: macos-latest
           - gem: auth
             constant: SmbCloud::Auth
           - gem: model
@@ -503,6 +501,58 @@ jobs:
       - name: Require the gem
         shell: bash
         run: ruby -e 'require "${{ matrix.gem }}"; puts ${{ matrix.constant }}'
+
+  # The same check on macOS, as one job for every gem and Ruby. Hosted macOS
+  # runners are scarce and each install takes seconds, so one runner does all six.
+  smoke-test-ruby-gems-darwin:
+    name: Smoke — all gems arm64-darwin (Ruby 3.1 and 4.0)
+    needs: check-ruby-gems
+    runs-on: macos-latest
+    steps:
+      - name: Download auth gem artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-gem-auth-arm64-darwin
+          path: auth
+
+      - name: Download model gem artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-gem-model-arm64-darwin
+          path: model
+
+      - name: Download email gem artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: ci-gem-email-arm64-darwin
+          path: email
+
+      - name: Setup Ruby 3.1
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.1"
+
+      # No checkout in this job, so only the installed gems can satisfy the require.
+      - name: Install and require the gems (Ruby 3.1)
+        shell: bash
+        run: |
+          gem install auth/*.gem model/*.gem email/*.gem
+          ruby -e 'require "auth"; puts SmbCloud::Auth'
+          ruby -e 'require "model"; puts Model'
+          ruby -e 'require "email"; puts SmbCloud::Email'
+
+      - name: Setup Ruby 4.0
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+
+      - name: Install and require the gems (Ruby 4.0)
+        shell: bash
+        run: |
+          gem install auth/*.gem model/*.gem email/*.gem
+          ruby -e 'require "auth"; puts SmbCloud::Auth'
+          ruby -e 'require "model"; puts Model'
+          ruby -e 'require "email"; puts SmbCloud::Email'
 
   # Builds the source gem from git ls-files and installs it, compiling from
   # source once. Catches spec.files problems (symlinks, missing Cargo files)
@@ -633,6 +683,7 @@ jobs:
       - check-openai-plugin
       - check-ruby-gems
       - smoke-test-ruby-gems
+      - smoke-test-ruby-gems-darwin
       - check-ruby-source-gems
       - actionlint
     if: always()
