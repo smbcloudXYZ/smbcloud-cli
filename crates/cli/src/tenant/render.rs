@@ -2,7 +2,10 @@ use console::style;
 use smbcloud_model::{
     deploy_plan::{DeployPlan, DeployTier},
     payment_method::PaymentMethod,
-    tenant::{Tenant, TenantMember, TenantMemberRemoval, TenantMemberToken},
+    tenant::{
+        OldOwnerAfter, Tenant, TenantMember, TenantMemberRemoval, TenantMemberToken,
+        TenantTransfer, TenantTransferStatus,
+    },
 };
 
 fn print_heading(title: &str) {
@@ -103,6 +106,69 @@ fn print_tokens(label: &str, tokens: &[TenantMemberToken]) {
     }
     let names: Vec<&str> = tokens.iter().map(|token| token.name.as_str()).collect();
     print_field(label, names.join(", "));
+}
+
+pub(crate) fn print_transfer(transfer: &TenantTransfer) {
+    print_heading("Transfer");
+    print_field(
+        "Tenant",
+        format!("#{} {}", transfer.tenant_id, transfer.tenant_name),
+    );
+    print_field("From", &transfer.from_email);
+    print_field("To", &transfer.to_email);
+    print_field("Status", transfer.status.to_string());
+    print_field(
+        "Current owner afterwards",
+        match transfer.old_owner_after {
+            OldOwnerAfter::Member => "stays as a member",
+            OldOwnerAfter::Removed => "leaves the tenant",
+        },
+    );
+    print_field("Offer ends", transfer.expires_at.to_rfc3339());
+    if let Some(next) = next_transfer_step(transfer) {
+        println!("\n{next}");
+    }
+}
+
+/// What the person looking at an open transfer does next.
+fn next_transfer_step(transfer: &TenantTransfer) -> Option<String> {
+    let id = transfer.tenant_id;
+    match (transfer.status, transfer.is_recipient) {
+        (TenantTransferStatus::Pending, true) => Some(format!(
+            "Accept it with `smb tenant transfer accept --id {id}`."
+        )),
+        (TenantTransferStatus::Accepted, true) => Some(format!(
+            "Completing it moves billing to you. If the tenant is billed, first add a payment \
+             method at https://console.smbcloud.xyz/settings/transfer?team={id}, then run \
+             `smb tenant transfer complete --id {id} --yes`."
+        )),
+        (TenantTransferStatus::Pending, false) => {
+            Some("Waiting for the new owner to accept.".to_string())
+        }
+        (TenantTransferStatus::Accepted, false) => {
+            Some("Waiting for the new owner to complete it.".to_string())
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn print_transfer_offers(offers: &[TenantTransfer]) {
+    print_heading("Offered to you");
+
+    if offers.is_empty() {
+        println!("No tenants are offered to you.");
+        return;
+    }
+
+    for offer in offers {
+        println!(
+            "#{} {} from {} status={}",
+            offer.tenant_id,
+            style(&offer.tenant_name).bold(),
+            offer.from_email,
+            offer.status
+        );
+    }
 }
 
 pub(crate) fn print_deploy_plan(plan: &DeployPlan) {

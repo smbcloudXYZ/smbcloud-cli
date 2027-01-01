@@ -61,6 +61,30 @@ pub(crate) fn build_member_removal_url(
     url_builder.build()
 }
 
+/// The transfers offered to the signed-in user.
+pub(crate) fn build_transfer_offers_url(env: Environment, client: (&SmbClient, &str)) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenant_transfers");
+    url_builder.build()
+}
+
+/// A tenant's open transfer, or one of its actions.
+pub(crate) fn build_transfer_url(
+    env: Environment,
+    client: (&SmbClient, &str),
+    tenant_id: &str,
+    action: Option<&str>,
+) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    url_builder.add_route("v1/tenants");
+    url_builder.add_route(tenant_id);
+    url_builder.add_route("transfer");
+    if let Some(action) = action {
+        url_builder.add_route(action);
+    }
+    url_builder.build()
+}
+
 pub(crate) fn build_payment_methods_url(
     env: Environment,
     client: (&SmbClient, &str),
@@ -184,6 +208,20 @@ mod tests {
         assert!(
             path(&removal).ends_with("/v1/tenants/7/members/9/removal"),
             "{removal}"
+        );
+    }
+
+    #[test]
+    fn transfer_urls_nest_under_the_tenant() {
+        let offers = build_transfer_offers_url(Environment::Production, client());
+        let open = build_transfer_url(Environment::Production, client(), "7", None);
+        let complete = build_transfer_url(Environment::Production, client(), "7", Some("complete"));
+
+        assert!(path(&offers).ends_with("/v1/tenant_transfers"), "{offers}");
+        assert!(path(&open).ends_with("/v1/tenants/7/transfer"), "{open}");
+        assert!(
+            path(&complete).ends_with("/v1/tenants/7/transfer/complete"),
+            "{complete}"
         );
     }
 

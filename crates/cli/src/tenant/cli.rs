@@ -1,5 +1,8 @@
 use clap::Subcommand;
-use smbcloud_model::{deploy_plan::DEPLOY_PAID_PLANS, tenant::MEMBER_ROLES};
+use smbcloud_model::{
+    deploy_plan::DEPLOY_PAID_PLANS,
+    tenant::{MEMBER_ROLES, OLD_OWNER_AFTER},
+};
 
 #[derive(Subcommand)]
 pub enum Commands {
@@ -31,6 +34,11 @@ pub enum Commands {
     Members {
         #[clap(subcommand)]
         command: MemberCommands,
+    },
+    #[clap(about = "Hand a tenant, billing included, to a new owner.")]
+    Transfer {
+        #[clap(subcommand)]
+        command: TransferCommands,
     },
     #[clap(about = "List a tenant's saved payment methods. Add one in the web console.")]
     PaymentMethods {
@@ -115,5 +123,51 @@ pub enum MemberCommands {
         user: String,
         #[clap(long, help = "Confirm the removal.")]
         yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TransferCommands {
+    #[clap(about = "List the tenants offered to you.")]
+    List {},
+    #[clap(about = "Offer a tenant to someone by email. Only an owner can.")]
+    Start {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        /// The new owner's email address.
+        #[clap(short, long, required = true)]
+        email: String,
+        /// What you are afterwards.
+        #[clap(long, default_value = "member", value_parser = OLD_OWNER_AFTER)]
+        old_owner: String,
+    },
+    #[clap(about = "Show a tenant's open transfer.")]
+    Show {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+    },
+    #[clap(about = "Accept a tenant offered to you. You join as an owner.")]
+    Accept {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+    },
+    #[clap(
+        about = "Finish a transfer you accepted: billing moves to you. Without --yes, shows it."
+    )]
+    Complete {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
+        #[clap(long, help = "Confirm. This cannot be undone.")]
+        yes: bool,
+    },
+    #[clap(about = "Call off or decline an open transfer.")]
+    Cancel {
+        /// The tenant ID.
+        #[clap(short, long, required = true)]
+        id: String,
     },
 }
