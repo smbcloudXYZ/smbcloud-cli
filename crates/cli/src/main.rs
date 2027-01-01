@@ -27,6 +27,7 @@ use {
         onboarding::process_onboarding,
         project::{crud_create::process_project_init, process::process_project},
         run::process_run,
+        storage::process_storage,
         tenant::process::process_tenant,
     },
     smbcloud_network::environment::Environment,
@@ -271,6 +272,7 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Analytics { command }) => process_analytics(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
+        Some(Commands::Storage { command }) => process_storage(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,
         Some(Commands::Auth { command }) => process_cloud_auth(cli.environment, command).await,
         Some(Commands::Onboarding { command }) => {

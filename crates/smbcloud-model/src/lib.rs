@@ -23,6 +23,7 @@ pub mod repository;
 pub mod reset_password_response;
 pub mod runner;
 pub mod signup;
+pub mod storage;
 pub mod tenant;
 
 pub mod ar_date_format {
