@@ -1,5 +1,5 @@
-//! DNS records of a project's verified domain, and the team's Cloudflare
-//! connection. The same calls back the MCP tools.
+//! DNS records of a project's verified domain, and the team's Cloudflare,
+//! Namecheap and GoDaddy connections. The same calls back the MCP tools.
 
 use crate::{
     ci,
@@ -14,13 +14,15 @@ use console::style;
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
 use smbcloud_model::domains::{
-    CloudflareConnectionState, DnsRecordList, DnsRecordResult, DnsRecordValue,
+    CloudflareConnectionState, DnsLoginList, DnsRecordList, DnsRecordResult, DnsRecordValue,
+    GodaddyConnectionState, NamecheapConnectionState,
 };
 use smbcloud_network::environment::Environment;
 use smbcloud_networking::smb_base_url_builder;
 use std::{io::IsTerminal, path::PathBuf};
 
-/// Where a team connects Cloudflare: the sign-in needs a browser.
+/// Where a team connects a DNS host: Cloudflare's sign-in needs a browser, and
+/// an API key is not something to type on a command line.
 const INTEGRATIONS_URL: &str = "https://console.smbcloud.xyz/settings/integrations";
 
 #[derive(Subcommand)]
@@ -122,6 +124,42 @@ pub enum CloudflareCommands {
     },
 }
 
+#[derive(Subcommand)]
+pub enum NamecheapCommands {
+    #[clap(about = "Open the console page that saves a team's Namecheap API login.")]
+    Connect,
+    #[clap(about = "Show whether a team saved a Namecheap login.")]
+    Status {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Forget a team's saved Namecheap login.")]
+    Disconnect {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+        #[clap(long, help = "Confirm.")]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum GodaddyCommands {
+    #[clap(about = "Open the console page that saves a team's GoDaddy API key.")]
+    Connect,
+    #[clap(about = "Show whether a team saved a GoDaddy key.")]
+    Status {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+    },
+    #[clap(about = "Forget a team's saved GoDaddy key.")]
+    Disconnect {
+        #[clap(short, long, help = "Team id. Defaults to the selected team.")]
+        tenant: Option<i64>,
+        #[clap(long, help = "Confirm.")]
+        yes: bool,
+    },
+}
+
 async fn records_url(env: Environment, token: &str, project: &str, name: &str) -> Result<String> {
     let domain = project_domain(env, token, project, name).await?;
     project_domains_url(env, project, &[&domain.id.to_string(), "dns_records"])
@@ -170,8 +208,8 @@ pub(crate) async fn connection(
     .await
 }
 
-async fn disconnect(env: Environment, token: &str, tenant: i64) -> Result<()> {
-    let response = authorized(Client::new().delete(connection_url(env, tenant)), token)
+async fn disconnect(url: String, token: &str) -> Result<()> {
+    let response = authorized(Client::new().delete(url), token)
         .send()
         .await
         .map_err(|error| anyhow!("Couldn't reach smbCloud: {error}"))?;
@@ -181,6 +219,37 @@ async fn disconnect(env: Environment, token: &str, tenant: i64) -> Result<()> {
     }
     let body = response.text().await?;
     Err(anyhow!(crate::flags::error_message(status.as_u16(), &body)))
+}
+
+fn logins_url(env: Environment, tenant: i64, provider: Option<&str>) -> String {
+    let mut builder = smb_base_url_builder(env, client());
+    builder.add_route("v1/tenants");
+    builder.add_route(&tenant.to_string());
+    builder.add_route("dns_credentials");
+    if let Some(provider) = provider {
+        builder.add_route(provider);
+    }
+    builder.build()
+}
+
+pub(crate) async fn namecheap_connection(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+) -> Result<NamecheapConnectionState> {
+    let url = logins_url(env, tenant, None);
+    let list: DnsLoginList = send(authorized(Client::new().get(url), token)).await?;
+    Ok(list.into())
+}
+
+pub(crate) async fn godaddy_connection(
+    env: Environment,
+    token: &str,
+    tenant: i64,
+) -> Result<GodaddyConnectionState> {
+    let url = logins_url(env, tenant, None);
+    let list: DnsLoginList = send(authorized(Client::new().get(url), token)).await?;
+    Ok(list.into())
 }
 
 /// Writes the record an app's custom domain needs, DNS only, with the team's
@@ -315,13 +384,8 @@ pub(crate) async fn process_cloudflare(
 ) -> Result<CommandResult> {
     match command {
         CloudflareCommands::Connect => {
-            println!("Connect Cloudflare for your team here:\n{INTEGRATIONS_URL}");
-            if !ci::is_ci() && std::io::stdout().is_terminal() {
-                // The address is printed, so a missing browser is not fatal.
-                if let Err(error) = open::that(INTEGRATIONS_URL) {
-                    println!("Could not open a browser ({error}). Open the address above.");
-                }
-            }
+            println!("Connect Cloudflare for your team here:");
+            open_integrations();
             Ok(done("Then check with `smb domains cloudflare status`."))
         }
         CloudflareCommands::Status { tenant } => {
@@ -346,8 +410,90 @@ pub(crate) async fn process_cloudflare(
             if !yes {
                 return Err(anyhow!("This disconnects the team. Pass --yes to confirm."));
             }
-            disconnect(env, token, tenant_id(env, tenant)?).await?;
+            disconnect(connection_url(env, tenant_id(env, tenant)?), token).await?;
             Ok(done("Disconnected."))
+        }
+    }
+}
+
+pub(crate) async fn process_namecheap(
+    env: Environment,
+    token: &str,
+    command: NamecheapCommands,
+) -> Result<CommandResult> {
+    match command {
+        NamecheapCommands::Connect => {
+            println!("Save your team's Namecheap API login here:");
+            open_integrations();
+            Ok(done("Then check with `smb domains namecheap status`."))
+        }
+        NamecheapCommands::Status { tenant } => {
+            let state = namecheap_connection(env, token, tenant_id(env, tenant)?).await?;
+            Ok(done(&match (state.connection, state.client_ip) {
+                (Some(login), _) => format!(
+                    "Namecheap login saved: {} ({}).",
+                    login.api_user, login.masked_key
+                ),
+                (None, Some(ip)) => format!(
+                    "No Namecheap login saved. Turn on API access at Namecheap, whitelist {ip}, \
+                     then run `smb domains namecheap connect`."
+                ),
+                (None, None) => "Using Namecheap is not turned on yet.".to_string(),
+            }))
+        }
+        NamecheapCommands::Disconnect { tenant, yes } => {
+            if !yes {
+                return Err(anyhow!(
+                    "This forgets the team's Namecheap login. Pass --yes to confirm."
+                ));
+            }
+            let url = logins_url(env, tenant_id(env, tenant)?, Some("namecheap"));
+            disconnect(url, token).await?;
+            Ok(done("Disconnected."))
+        }
+    }
+}
+
+pub(crate) async fn process_godaddy(
+    env: Environment,
+    token: &str,
+    command: GodaddyCommands,
+) -> Result<CommandResult> {
+    match command {
+        GodaddyCommands::Connect => {
+            println!("Save your team's GoDaddy API key and secret here:");
+            open_integrations();
+            Ok(done("Then check with `smb domains godaddy status`."))
+        }
+        GodaddyCommands::Status { tenant } => {
+            let state = godaddy_connection(env, token, tenant_id(env, tenant)?).await?;
+            Ok(done(&match state.connection {
+                Some(login) => format!("GoDaddy key saved: {}.", login.api_user),
+                None => "No GoDaddy key saved. Create a production key at \
+                         developer.godaddy.com, then run `smb domains godaddy connect`."
+                    .to_string(),
+            }))
+        }
+        GodaddyCommands::Disconnect { tenant, yes } => {
+            if !yes {
+                return Err(anyhow!(
+                    "This forgets the team's GoDaddy key. Pass --yes to confirm."
+                ));
+            }
+            let url = logins_url(env, tenant_id(env, tenant)?, Some("godaddy"));
+            disconnect(url, token).await?;
+            Ok(done("Disconnected."))
+        }
+    }
+}
+
+/// Prints the address, and opens it when someone is there to see it.
+fn open_integrations() {
+    println!("{INTEGRATIONS_URL}");
+    if !ci::is_ci() && std::io::stdout().is_terminal() {
+        // The address is printed, so a missing browser is not fatal.
+        if let Err(error) = open::that(INTEGRATIONS_URL) {
+            println!("Could not open a browser ({error}). Open the address above.");
         }
     }
 }

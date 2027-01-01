@@ -89,6 +89,16 @@ intended change.
 1. `git checkout development && git pull && git checkout -b feature/<slug>`.
 2. Open the pull request against `development`.
 
+### Before any release
+
+The Claude plugin directory tracks `main`, so every release sends it a new version.
+
+- Never hold a CLI release for the directory's review or for an open appeal, even
+  though a new version closes the appeal.
+- The directory refuses a version whose images differ from the live one. Its listing
+  then stays on the last approved version. Mention it and carry on. See "What the
+  directory checks" in `docs/claude-plugin.md`.
+
 ### Minor or major release
 
 1. Branch off an up-to-date `development`:
@@ -161,12 +171,14 @@ The `release-crate.yml` orchestrator triggers on `push.tags: "v*.*.*"`, so the f
 
 ## Definition of done
 
-Pushing the tag starts a release; it does not finish it. A release is done when both of
+Pushing the tag starts a release; it does not finish it. A release is done when all of
 these hold:
 
 1. The release workflows the tag triggered are green.
 2. The OpenAI plugin is handled, either because there is nothing to upload or because the
    upload issue is complete.
+3. For a minor or major CLI bump, the monorepo release named in step 6 of that flow is
+   published.
 
 ### OpenAI plugin: the manual step
 

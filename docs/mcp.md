@@ -97,6 +97,15 @@ The same hosted server is packaged for OpenAI's plugin directory, which ChatGPT
 and Codex share, with the same Mail and web search tools. See
 [OpenAI plugin](./openai-plugin.md).
 
+Codex can also run `smb --mcp` as a plugin from this repository:
+
+```sh
+codex plugin marketplace add smbcloudXYZ/smbcloud-cli
+codex plugin add smbcloud-cli@smbcloud
+```
+
+It needs Node.js and a one-time `smb login`.
+
 ### Cursor
 
 Add the same shape to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json`
@@ -180,6 +189,20 @@ not a separate MCP-specific shape.
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `me` | _(none)_ | The authenticated user. |
+
+### Onboarding
+
+A few questions about the signed-in person, and what to do next. The same
+operations are available as `smb onboarding show|update|skip`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `onboarding_show` | _(none)_ | The answers so far, the open questions and the next steps. Each step says whether it is done, the tool and command that do it, its console page, and whether only the person can do it. |
+| `onboarding_update` | `full_name`, `purpose`, `company_name`, `website`, `team_size`, `current_provider`, `building`, `first_product`, `skipped`, `getting_started_hidden` (all optional) | The same, after saving. Save only what the person said. |
+
+A phone number, permission to email, passwords and connected logins are set by
+the person in the console. The tools do not accept them, and say only whether a
+phone number was given.
 
 ### Projects
 
@@ -289,6 +312,21 @@ tenant is bootstrapped on signup and isn't user-managed.
 | `billing_portal` | `id` | `{url}` of the billing portal, where the person changes plans, reads invoices or cancels. Owners and admins only. |
 | `tenant_delete` | `id` | Confirmation. **Destructive and irreversible** — cascades to every project, Mail app, and Auth app the tenant owns. |
 
+### Analytics
+
+GresIQ Analytics counts page views, daily visitors, UTM campaigns and clicks on
+a project's websites, without cookies. `project_id` defaults to the project
+selected with `project_use`. The same operations are available as
+`smb analytics sites list|create|update|delete` and `smb analytics report`.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `analytics_sites_list` | `project_id` (optional) | The project's sites. |
+| `analytics_site_create` | `name`, `hostnames`, `project_id` (optional) | The site and the script tag its pages need. |
+| `analytics_site_update` | `id`, `name`, `hostnames`, `project_id` (all but `id` optional) | The changed site. `hostnames` replaces the list. |
+| `analytics_site_delete` | `id`, `project_id` (optional) | Confirmation. **Destructive**: the site's numbers go with it. |
+| `analytics_report` | `site`, `from`, `to`, `utm_source`, `utm_medium`, `utm_campaign`, `project_id` (all but `site` optional) | Totals, a row per day and the top values. Visitors are counted per day and added up. |
+
 ### Flags
 
 smbCloud Flags are boolean feature flags a project keeps in its GresIQ app, so
@@ -347,16 +385,22 @@ admin of the team and a default payment method.
 | `domains_dns_list` | `domain` and `project_id` (optional), or `id` of a purchase | The records. `domain` is any verified domain of the project. |
 | `domains_dns_set` | the same, plus `records` and `dry_run` (optional, with `domain` only) | What changed. Creates and updates, never deletes. **Changes live traffic.** |
 | `cloudflare_connection_show` | `tenant_id` (optional) | Whether the team is connected to Cloudflare. Connect in the console, on the Integrations page. |
+| `namecheap_connection_show` | `tenant_id` (optional) | Whether the team saved a Namecheap API login, and the address to whitelist there. Save one in the console, on the Integrations page. |
+| `godaddy_connection_show` | `tenant_id` (optional) | Whether the team saved a GoDaddy API key. Save one in the console, on the Integrations page. |
 | `app_domain_add` | `frontend_app_id`, `name`, `with_www_redirect` and `publish_dns` (optional) | The app's domains. With `publish_dns` it also writes the record in the connected Cloudflare zone, DNS only, where the domain's `dns_writable` is true. |
 | `app_domain_verify` | `frontend_app_id`, `domain_id`, `publish_dns` (optional) | The app's domains, after rechecking. `publish_dns` writes the record first. |
 | `domains_contact_get` | `tenant_id` (optional) | The registrant contact, which holds personal data. |
 | `domains_contact_set` | the contact fields, `tenant_id` (optional) | The saved contact. Replaces the whole of it. |
 
 `smbcloud` can write DNS for a name bought through smbCloud Domains, and for a
-verified domain on Cloudflare once the team is connected. The CLI equivalents:
+verified domain on Cloudflare, Namecheap or GoDaddy once the team is connected.
+Only Cloudflare has a proxy. A Namecheap zone is refused if it holds record types that cannot be
+written back safely. The CLI equivalents:
 
 ```
 smb domains cloudflare connect
+smb domains namecheap connect
+smb domains godaddy connect
 smb domains dns list example.com
 smb domains dns set example.com --type A --content 192.0.2.1 --dry-run
 smb domains dns set example.com --file records.json

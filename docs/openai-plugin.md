@@ -24,8 +24,7 @@ share:
 
 - the name `smbcloud`, which is permanent in both directories
 - the display name `smbCloud`
-- one bundled MCP server, `smbcloud`, at `https://api.smbcloud.xyz/v1/mcp`. OpenAI
-  cannot change the server URL through an update.
+- one bundled MCP server, `smbcloud`, at `https://api.smbcloud.xyz/v1/mcp`
 - the release version
 
 `scripts/check-release-versions.mjs` fails when the two disagree on any of them.
@@ -103,16 +102,36 @@ When that issue appears, upload the ZIP, fix findings, submit, and after approva
 ### Codex without a review
 
 `.agents/plugins/marketplace.json` makes this repository a Codex plugin marketplace
-that points at `packaging/openai/smbcloud`:
+with two plugins:
+
+| Plugin | Folder | Server |
+|---|---|---|
+| `smbcloud` | `packaging/openai/smbcloud` | hosted, the same package as the public listing |
+| `smbcloud-cli` | `packaging/codex/smbcloud-cli` | `smb --mcp` on your computer, through `npx` |
 
 ```sh
 codex plugin marketplace add smbcloudXYZ/smbcloud-cli
+codex plugin add smbcloud-cli@smbcloud
 codex plugin marketplace upgrade smbcloud
 ```
 
+The CLI plugin needs Node.js and a one-time `smb login`.
+
 This follows git, so merged changes reach Codex users with no upload and no review. It
-does not reach ChatGPT and it is not the public directory listing. Adding the
-marketplace was checked; installing the plugin from it in Codex has not been.
+does not reach ChatGPT and it is not the public directory listing.
+
+The CLI plugin's `mcp.json` pins an exact `@smbcloud/cli` version. Raise it by hand,
+to a version already on npm: the marketplace follows `main`, which moves before that
+release's packages are published.
+
+### Why the public listing has no local server
+
+OpenAI takes local (stdio) servers from approved partners only. It has to allowlist
+the organization first, and the plugin is then submitted as **Skills only** with a
+`stdio` entry, and listed as **Desktop only**. It cannot sit beside the hosted
+server: only one MCP server can be connected per plugin, so it would be a second
+listing. See [desktop-only plugins](https://developers.openai.com/plugins/deploy/desktop-only)
+(read 2026-12-29).
 
 ## How updates reach users
 
@@ -123,7 +142,8 @@ marketplace was checked; installing the plugin from it in Codex has not been.
   requested from the portal after a deploy (MCPs, the server, then **Rescan**
   under Issues; the dashboard is the only way to do it). New tools stay
   unavailable until they are approved.
-- The MCP server URL cannot be changed through the update flow.
+- Changing the MCP server URL or its authentication needs a new ZIP version, and
+  the new configuration is staged and reviewed before it goes live.
 
 ## Keeping the listing healthy
 

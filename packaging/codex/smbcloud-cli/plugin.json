@@ -1,0 +1,52 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "smbcloud-cli",
+  "version": "1.11.0",
+  "description": "Run the smbCloud CLI as a local MCP server: manage projects, teams, deployments, Auth apps, Mail apps and domains, and deploy from a folder on your computer. It downloads the @smbcloud/cli package from npm and needs Node.js and a one-time `smb login`. Some tools delete resources, change DNS records or buy domains with your team's payment method.",
+  "author": {
+    "name": "smbCloud",
+    "url": "https://smbcloud.xyz"
+  },
+  "homepage": "https://smbcloud.xyz",
+  "repository": "https://github.com/smbcloudXYZ/smbcloud-cli",
+  "license": "Apache-2.0",
+  "keywords": [
+    "smbcloud",
+    "cloud",
+    "auth",
+    "authentication",
+    "domains",
+    "dns",
+    "deploy",
+    "hosting",
+    "email",
+    "mail",
+    "inbox"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "smbCloud CLI",
+        "shortDescription": "The smb CLI, on your computer",
+        "longDescription": "Run the smbCloud CLI as a local MCP server: manage projects, teams, deployments, Auth apps, Mail apps and domains, and deploy from a folder on your computer. It downloads the @smbcloud/cli package from npm and needs Node.js and a one-time `smb login`. Some tools delete resources, change DNS records or buy domains with your team's payment method.",
+        "developerName": "smbCloud",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://smbcloud.xyz",
+        "supportURL": "https://github.com/smbcloudXYZ/smbcloud-cli/issues",
+        "privacyPolicyURL": "https://smbcloud.xyz/privacy-policy",
+        "termsOfServiceURL": "https://smbcloud.xyz/term-of-use",
+        "defaultPrompt": [
+          "Which smbCloud account is the CLI signed in with?",
+          "List my smbCloud projects",
+          "Show the DNS records of my project's domain"
+        ],
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png"
+      }
+    }
+  }
+}

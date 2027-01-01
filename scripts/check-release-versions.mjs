@@ -157,8 +157,39 @@ if (Object.keys(claudeServers).length !== 1 || Object.keys(openaiServers).length
   pluginMismatches.push("each plugin must bundle exactly one MCP server, smbcloud");
 }
 
+// A plugin that runs the CLI from npm pins an exact version and raises it by
+// hand. Its marketplace or directory follows main, which moves before a
+// release's npm packages exist, so the pin must already be published and is not
+// synced with releases.
+function checkCliServer(label, server) {
+  const [, spec] = server?.args ?? [];
+  const pin = spec?.match(/^@smbcloud\/cli@(\d+)\.(\d+)\.(\d+)$/);
+  if (server?.command !== "npx" || !pin || server.args.join(" ") !== `-y ${spec} --mcp`) {
+    pluginMismatches.push(`${label} must run: npx -y @smbcloud/cli@<exact version> --mcp`);
+    return;
+  }
+  const pinned = pin.slice(1).map(Number);
+  const release = expectedVersion.split(".").map(Number);
+  const firstDifference = pinned.findIndex((part, index) => part !== release[index]);
+  if (firstDifference !== -1 && pinned[firstDifference] > release[firstDifference]) {
+    pluginMismatches.push(`${label} pins ${pinned.join(".")}, newer than ${expectedVersion}`);
+  }
+}
+
+// The Codex marketplace also lists the local CLI server. It is a second plugin
+// because OpenAI's public directory takes only the hosted one.
+check(
+  "packaging/codex/smbcloud-cli/plugin.json",
+  JSON.parse(read("packaging/codex/smbcloud-cli/plugin.json")).version,
+);
+const codexServers = JSON.parse(read("packaging/codex/smbcloud-cli/mcp.json")).mcpServers ?? {};
+if (Object.keys(codexServers).join() !== "smbcloud-cli") {
+  pluginMismatches.push("the Codex CLI plugin must bundle exactly one MCP server, smbcloud-cli");
+}
+checkCliServer("the Codex CLI plugin", codexServers["smbcloud-cli"]);
+
 if (pluginMismatches.length > 0) {
-  console.error("The Claude and OpenAI plugins disagree:");
+  console.error("The plugin manifests are wrong:");
   for (const mismatch of pluginMismatches) {
     console.error(`- ${mismatch}`);
   }
