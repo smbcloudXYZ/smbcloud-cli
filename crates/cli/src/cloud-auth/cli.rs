@@ -42,6 +42,11 @@ pub enum Commands {
         #[clap(subcommand)]
         command: BrandingCommands,
     },
+    #[clap(about = "The OAuth clients of an Auth app.")]
+    Clients {
+        #[clap(subcommand)]
+        command: ClientsCommands,
+    },
     #[clap(about = "Set up the domain an Auth app sends mail from: its support email's.")]
     Sending {
         #[clap(subcommand)]
@@ -60,6 +65,11 @@ pub enum BrandingCommands {
     Set {
         #[clap(long, help = "Auth app id.")]
         id: String,
+        #[clap(
+            long = "client",
+            help = "Change one OAuth client (auc_…) instead of the Auth app."
+        )]
+        client_id: Option<String>,
         #[clap(long, help = "Name shown on the sign-in pages.")]
         name: Option<String>,
         #[clap(long, help = "An https:// image URL.")]
@@ -68,6 +78,15 @@ pub enum BrandingCommands {
         accent_color: Option<String>,
         #[clap(long, value_enum, help = "Go back to the default. Repeatable.")]
         clear: Vec<BrandingField>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum ClientsCommands {
+    #[clap(about = "List the OAuth clients and their redirect URIs.")]
+    List {
+        #[clap(long, help = "Auth app id.")]
+        id: String,
     },
 }
 

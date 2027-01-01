@@ -152,6 +152,13 @@ pub struct AuthAppClient {
     pub redirect_uris: String,
     pub confidential: bool,
     pub auth_app_id: String,
+    /// This client's own branding. A set field replaces the Auth app's.
+    #[serde(default)]
+    pub brand_display_name: Option<String>,
+    #[serde(default)]
+    pub brand_logo_url: Option<String>,
+    #[serde(default)]
+    pub brand_accent_color: Option<String>,
     #[serde(with = "ar_date_format")]
     pub created_at: DateTime<Utc>,
     #[serde(with = "ar_date_format")]
@@ -257,6 +264,26 @@ mod tests {
             };
             assert!(update.validate().is_err(), "{url}");
         }
+    }
+
+    #[test]
+    fn auth_app_client_reads_its_branding_overrides() -> Result<(), serde_json::Error> {
+        let client: AuthAppClient = serde_json::from_value(json!({
+            "id": 1,
+            "client_id": "auc_example",
+            "name": "Example app",
+            "redirect_uris": "com.example.app://auth/callback",
+            "confidential": false,
+            "auth_app_id": "app-id",
+            "brand_display_name": "Example",
+            "brand_logo_url": null,
+            "created_at": "2026-09-30T08:00:00.000+00:00",
+            "updated_at": "2026-09-30T08:00:00.000+00:00"
+        }))?;
+        assert_eq!(client.brand_display_name.as_deref(), Some("Example"));
+        assert_eq!(client.brand_logo_url, None);
+        assert_eq!(client.brand_accent_color, None);
+        Ok(())
     }
 
     #[test]
