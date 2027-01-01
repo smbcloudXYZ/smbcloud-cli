@@ -4,6 +4,7 @@ use crate::{
     mail::{
         cli::{Commands, InboxCommands, MessageCommands},
         current_project::{resolve_optional_project_id, resolve_required_project_id},
+        marketing::{process_audience, process_broadcast, process_contact, process_sequence},
         render::{
             mail_inbox_next_steps, print_inbox_receipt, print_mail_app_detail, print_mail_apps,
             print_mail_inbox_detail, print_mail_message_detail, print_mail_messages,
@@ -41,7 +42,18 @@ pub async fn process_mail(env: Environment, commands: Commands) -> Result<Comman
             name,
             domain,
             aws_region,
-        } => process_mail_update(env, id, name, domain, aws_region).await,
+            sender_legal_name,
+            sender_postal_address,
+        } => {
+            let update = MailAppUpdate {
+                name: normalize_optional(name),
+                domain: normalize_optional(domain),
+                aws_region: normalize_optional(aws_region),
+                sender_legal_name: normalize_optional(sender_legal_name),
+                sender_postal_address: normalize_optional(sender_postal_address),
+            };
+            process_mail_update(env, id, update).await
+        }
         Commands::Delete { id } => process_mail_delete(env, id).await,
         Commands::Send {
             from,
@@ -74,6 +86,10 @@ pub async fn process_mail(env: Environment, commands: Commands) -> Result<Comman
         }
         Commands::Inbox { command } => process_mail_inbox(env, command).await,
         Commands::Message { command } => process_mail_message(env, command).await,
+        Commands::Audience { command } => process_audience(env, command).await,
+        Commands::Contact { command } => process_contact(env, command).await,
+        Commands::Broadcast { command } => process_broadcast(env, command).await,
+        Commands::Sequence { command } => process_sequence(env, command).await,
     }
 }
 
@@ -184,21 +200,15 @@ async fn process_mail_new(
 async fn process_mail_update(
     env: Environment,
     id: String,
-    name: Option<String>,
-    domain: Option<String>,
-    aws_region: Option<String>,
+    update: MailAppUpdate,
 ) -> Result<CommandResult> {
     let access_token = get_smb_token(env)?;
     let mail_app_id = normalize_required("mail app id", id)?;
-    let update = MailAppUpdate {
-        name: normalize_optional(name),
-        domain: normalize_optional(domain),
-        aws_region: normalize_optional(aws_region),
-    };
 
     if update.is_empty() {
         return Err(anyhow!(
-            "Specify at least one of `--name`, `--domain`, or `--aws-region`."
+            "Specify at least one of `--name`, `--domain`, `--aws-region`, \
+             `--sender-legal-name`, or `--sender-postal-address`."
         ));
     }
 
@@ -459,14 +469,14 @@ async fn process_mail_message_show(
     Ok(done_result("Done."))
 }
 
-fn loading_spinner(message: &str) -> Spinner {
+pub(crate) fn loading_spinner(message: &str) -> Spinner {
     Spinner::new(
         spinners::Spinners::SimpleDotsScrolling,
         succeed_message(message),
     )
 }
 
-fn done_result(message: &str) -> CommandResult {
+pub(crate) fn done_result(message: &str) -> CommandResult {
     CommandResult {
         spinner: loading_spinner("Done"),
         symbol: succeed_symbol(),
@@ -474,7 +484,7 @@ fn done_result(message: &str) -> CommandResult {
     }
 }
 
-fn normalize_required(label: &str, value: String) -> Result<String> {
+pub(crate) fn normalize_required(label: &str, value: String) -> Result<String> {
     let normalized_value = value.trim().to_string();
     if normalized_value.is_empty() {
         return Err(anyhow!("{} cannot be empty.", label));
@@ -482,7 +492,7 @@ fn normalize_required(label: &str, value: String) -> Result<String> {
     Ok(normalized_value)
 }
 
-fn normalize_optional(value: Option<String>) -> Option<String> {
+pub(crate) fn normalize_optional(value: Option<String>) -> Option<String> {
     value.and_then(|value| {
         let normalized_value = value.trim().to_string();
         if normalized_value.is_empty() {
@@ -493,6 +503,6 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
     })
 }
 
-fn api_error(error: impl std::fmt::Display) -> anyhow::Error {
+pub(crate) fn api_error(error: impl std::fmt::Display) -> anyhow::Error {
     anyhow!(error.to_string())
 }
