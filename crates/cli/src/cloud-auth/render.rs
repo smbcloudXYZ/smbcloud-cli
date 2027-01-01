@@ -35,7 +35,7 @@ pub(crate) fn print_auth_apps(auth_apps: &[AuthApp]) {
     }
 }
 
-pub(crate) fn print_auth_app_detail(auth_app: &AuthApp) {
+pub(crate) fn print_auth_app_detail(auth_app: &AuthApp, show_secret: bool) {
     print_heading("Auth app");
     print_field("ID", &auth_app.id);
     print_field("Name", &auth_app.name);
@@ -43,9 +43,23 @@ pub(crate) fn print_auth_app_detail(auth_app: &AuthApp) {
         print_field("Project ID", project_id.to_string());
     }
     print_optional_field("Support email", auth_app.support_email.as_deref());
-    print_optional_field("Secret", auth_app.secret.as_deref());
+    if let Some(secret) = secret_line(auth_app, show_secret) {
+        print_field("Secret", secret);
+    }
     print_field("Created at", auth_app.created_at.to_rfc3339());
     print_field("Updated at", auth_app.updated_at.to_rfc3339());
+}
+
+fn secret_line(auth_app: &AuthApp, show_secret: bool) -> Option<String> {
+    let secret = auth_app.secret.as_deref()?;
+    Some(if show_secret {
+        secret.to_string()
+    } else {
+        format!(
+            "hidden. To print it: smb auth show --id {} --show-secret",
+            auth_app.id
+        )
+    })
 }
 
 pub(crate) fn print_sending_status(status: &SendingDomainStatus) {
@@ -67,5 +81,28 @@ pub(crate) fn print_sending_status(status: &SendingDomainStatus) {
                 record.value
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_is_printed_only_when_asked_for() -> Result<(), serde_json::Error> {
+        let auth_app: AuthApp = serde_json::from_value(serde_json::json!({
+            "id": "app-id",
+            "secret": "client-secret",
+            "name": "Example",
+            "created_at": "2026-01-01T00:00:00.000+00:00",
+            "updated_at": "2026-01-01T00:00:00.000+00:00"
+        }))?;
+        assert_eq!(
+            secret_line(&auth_app, true).as_deref(),
+            Some("client-secret")
+        );
+        assert!(secret_line(&auth_app, false)
+            .is_some_and(|line| !line.contains("client-secret") && line.contains("app-id")));
+        Ok(())
     }
 }

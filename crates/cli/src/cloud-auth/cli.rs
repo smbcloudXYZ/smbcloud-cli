@@ -11,6 +11,8 @@ pub enum Commands {
     Show {
         #[clap(long, required = true)]
         id: String,
+        #[clap(long, help = "Also print the app secret.")]
+        show_secret: bool,
     },
     #[clap(about = "Create an Auth app.")]
     New {

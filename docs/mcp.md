@@ -282,8 +282,8 @@ next to the result:
   plain-text body is shown, never `html_body`.
 
 - `auth_app_show` and `auth_app_new` → `ui://smbcloud/auth-app.html`: a setup card with the
-  client ID (copy), the client secret (masked, with Reveal and Copy), the support email, and a
-  Sign in with Apple checklist. The secret is only present when the API returns it.
+  client ID (copy), the support email, and a Sign in with Apple checklist. No tool returns
+  the app secret; print it in a terminal with `smb auth show --id <id> --show-secret`.
 
 List views show the newest 50 rows. Other clients see the same JSON result as before. Each
 view is a single self-contained HTML document that makes no network requests; Refresh and

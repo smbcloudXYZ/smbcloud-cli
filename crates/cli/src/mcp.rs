@@ -194,7 +194,7 @@ const VIEWS: [(&str, &str, &str, &str); 3] = [
     (
         AUTH_APP_VIEW_URI,
         "auth-app",
-        "Setup card for an Auth app: client ID, secret, and provider checklist.",
+        "Setup card for an Auth app: client ID and provider checklist.",
         include_str!("mcp_apps/auth_app.html"),
     ),
 ];
@@ -4426,6 +4426,12 @@ mod tests {
         assert!(!result.content.is_empty());
         let structured = result.structured_content.expect("structured content");
         assert_eq!(structured["auth_app"]["id"], "client-id");
+        let sent = serde_json::to_string(&result.content).expect("content");
+        assert!(!sent.contains("client-secret"));
+        assert!(!structured.to_string().contains("client-secret"));
+        let listed = json_result(&vec![auth_app]).expect("list result");
+        let listed = serde_json::to_string(&listed.content).expect("content");
+        assert!(!listed.contains("client-secret"));
     }
 
     #[test]

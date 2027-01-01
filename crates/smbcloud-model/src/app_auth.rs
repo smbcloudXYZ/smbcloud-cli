@@ -3,9 +3,12 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use tsync::tsync;
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct AuthApp {
     pub id: String,
+    /// Read from the API, never written back out: anything that serializes an
+    /// Auth app (CLI, MCP, logs) must not carry the credential with it.
+    #[serde(skip_serializing)]
     pub secret: Option<String>,
     pub name: String,
     // Serialized as a number by the API, like `Deployment`/`MailApp`. The
@@ -25,6 +28,18 @@ pub struct AuthApp {
     pub created_at: DateTime<Utc>,
     #[serde(with = "ar_date_format")]
     pub updated_at: DateTime<Utc>,
+}
+
+// Written by hand to keep `secret` out of `{:?}`.
+impl std::fmt::Debug for AuthApp {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AuthApp")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("project_id", &self.project_id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -146,6 +161,22 @@ mod tests {
         assert_eq!(serialized["apple_oauth_secret_present"], json!(true));
         Ok(())
     }
+
+    #[test]
+    fn auth_app_secret_is_read_but_never_written_out() -> Result<(), serde_json::Error> {
+        let auth_app: AuthApp = serde_json::from_value(json!({
+            "id": "app-id",
+            "secret": "client-secret",
+            "name": "Example",
+            "created_at": "2026-09-30T08:00:00.000+00:00",
+            "updated_at": "2026-09-30T08:00:00.000+00:00"
+        }))?;
+        assert_eq!(auth_app.secret.as_deref(), Some("client-secret"));
+        assert!(!serde_json::to_string(&auth_app)?.contains("client-secret"));
+        assert!(!format!("{auth_app:?}").contains("client-secret"));
+        Ok(())
+    }
+
     #[test]
     fn test_auth_app_create() {
         let auth_app_create = AuthAppCreate {
