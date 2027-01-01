@@ -123,6 +123,21 @@ pub struct MailInbox {
     pub email_key_prefix: String,
     #[serde(default)]
     pub lambda_config: HashMap<String, String>,
+    /// Sent when one inbox is returned, not in the list inside a Mail app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<MailInboxAccount>,
+}
+
+/// The MailX account behind a mailbox address.
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct MailInboxAccount {
+    pub exists: bool,
+    pub linked: bool,
+    pub password_link_pending: bool,
+    #[serde(default)]
+    pub recovery_email_verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_email: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug, Clone)]
@@ -256,5 +271,41 @@ mod tests {
         let unpaid: MailApp = serde_json::from_value(payload).unwrap();
         assert_eq!(unpaid.billing_active, Some(false));
         assert_eq!(unpaid.billing_status.as_deref(), Some("inactive"));
+    }
+
+    #[test]
+    fn mail_inbox_reads_its_account_and_tolerates_its_absence() {
+        let mut payload = serde_json::json!({
+            "id": "5f0c2a9e-3a53-4f3b-9d5e-1f2b6c7d8e90",
+            "local_part": "hello",
+            "full_address": "hello@example.com",
+            "inbox_email": "hello@example.com",
+            "sender_email": "hello@example.com",
+            "forward_to_email": "",
+            "mail_app_id": "app",
+            "project_id": 1,
+            "tenant_id": 1,
+            "last_test_email_sent_at": null,
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+            "status": 0,
+            "email_key_prefix": "v1/inbound"
+        });
+
+        let listed: MailInbox = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(listed.account, None);
+
+        payload["account"] = serde_json::json!({
+            "exists": true,
+            "linked": true,
+            "password_link_pending": true,
+            "recovery_email_verified": false,
+            "recovery_email": null
+        });
+
+        let created: MailInbox = serde_json::from_value(payload).unwrap();
+        assert!(created
+            .account
+            .is_some_and(|account| account.password_link_pending));
     }
 }

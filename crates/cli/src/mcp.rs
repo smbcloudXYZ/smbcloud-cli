@@ -15,6 +15,7 @@
 //! (see `crate::session_config`) — an MCP session and a terminal session
 //! share state.
 
+use crate::mail::render::mail_inbox_next_steps;
 use {
     crate::{
         account::lib::is_logged_in,
@@ -2854,7 +2855,7 @@ impl SmbMcpServer {
     // ── Mail inboxes ─────────────────────────────────────────────────────
 
     #[tool(
-        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON.",
+        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON, then what still has to happen before the mailbox can be used: a new inbox is not active yet, and a password link may have been emailed to the signed-in account. Tell the user both.",
         annotations(
             title = "Create Mail Inbox",
             read_only_hint = false,
@@ -2879,7 +2880,10 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&inbox)
+        Ok(CallToolResult::success(vec![
+            ContentBlock::json(&inbox)?,
+            ContentBlock::text(mail_inbox_next_steps(&inbox).join("\n")),
+        ]))
     }
 
     #[tool(
