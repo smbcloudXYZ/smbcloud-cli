@@ -4,6 +4,7 @@ pub mod account;
 pub mod accounts;
 pub mod admin_settings;
 pub mod agent;
+pub mod analytics;
 pub mod ci;
 pub mod cli;
 #[path = "cloud-auth/mod.rs"]
@@ -19,6 +20,7 @@ pub mod interface;
 #[path = "cloud-mail/mod.rs"]
 pub mod mail;
 pub mod mcp;
+pub mod onboarding;
 pub mod project;
 pub mod run;
 mod session_config;
