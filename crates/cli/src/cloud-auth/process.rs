@@ -24,7 +24,7 @@ use spinners::Spinner;
 pub async fn process_cloud_auth(env: Environment, commands: Commands) -> Result<CommandResult> {
     match commands {
         Commands::List { project_id } => process_auth_app_list(env, project_id).await,
-        Commands::Show { id } => process_auth_app_show(env, id).await,
+        Commands::Show { id, show_secret } => process_auth_app_show(env, id, show_secret).await,
         Commands::New {
             name,
             project_id,
@@ -62,7 +62,11 @@ async fn process_auth_app_list(
     }))
 }
 
-async fn process_auth_app_show(env: Environment, id: String) -> Result<CommandResult> {
+async fn process_auth_app_show(
+    env: Environment,
+    id: String,
+    show_secret: bool,
+) -> Result<CommandResult> {
     let access_token = get_smb_token(env)?;
     let auth_app_id = normalize_required("Auth app id", id)?;
     let mut spinner = loading_spinner("Loading Auth app");
@@ -72,7 +76,7 @@ async fn process_auth_app_show(env: Environment, id: String) -> Result<CommandRe
         .map_err(api_error)?;
 
     spinner.stop_and_persist(&succeed_symbol(), succeed_message("Loaded."));
-    print_auth_app_detail(&auth_app);
+    print_auth_app_detail(&auth_app, show_secret);
 
     Ok(done_result("Done."))
 }
@@ -96,7 +100,7 @@ async fn process_auth_app_new(
         .map_err(api_error)?;
 
     spinner.stop_and_persist(&succeed_symbol(), succeed_message("Created."));
-    print_auth_app_detail(&auth_app);
+    print_auth_app_detail(&auth_app, false);
 
     Ok(done_result("Auth app created."))
 }
@@ -126,7 +130,7 @@ async fn process_auth_app_update(
         .map_err(api_error)?;
 
     spinner.stop_and_persist(&succeed_symbol(), succeed_message("Updated."));
-    print_auth_app_detail(&auth_app);
+    print_auth_app_detail(&auth_app, false);
 
     Ok(done_result("Auth app updated."))
 }
