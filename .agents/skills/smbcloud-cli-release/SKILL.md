@@ -174,7 +174,9 @@ The `release-crate.yml` orchestrator triggers on `push.tags: "v*.*.*"`, so the f
 Pushing the tag starts a release; it does not finish it. A release is done when all of
 these hold:
 
-1. The release workflows the tag triggered are green.
+1. The release workflows the tag triggered are green. One that failed only because
+   GitHub had no runner free is rerun automatically, up to three times; after that,
+   rerun it with `gh run rerun <run-id> --failed`.
 2. The OpenAI plugin is handled, either because there is nothing to upload or because the
    upload issue is complete.
 3. For a minor or major CLI bump, the monorepo release named in step 6 of that flow is
