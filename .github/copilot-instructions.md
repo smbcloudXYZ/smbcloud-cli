@@ -104,7 +104,7 @@ All workspace-level dependencies are declared **once** in the root `Cargo.toml` 
 
 - The `Environment` type (from `smbcloud-network`) is threaded through all command handlers — always accept it as the first parameter.
 - Auth tokens are managed through the `token` module — never hardcode credentials.
-- The `CLI_CLIENT_SECRET` comes from the `.env` file via `dotenv_codegen` at compile time.
+- `CLI_CLIENT_SECRET` is optional and read from the environment at compile time with `option_env!`. Without it, requests carry `client_id` only.
 
 ### Terminal Output
 
@@ -139,7 +139,7 @@ cargo workspaces publish --publish-as-is
 
 ## Common Pitfalls
 
-1. **`.env` must exist** with `CLI_CLIENT_SECRET` before building. CI generates it from secrets; locally you must create it manually.
+1. **Do not build with a placeholder `CLI_CLIENT_SECRET`.** The API refuses a wrong secret. Leave it unset instead.
 2. **No `mod.rs`** — always use named files for submodules.
 3. **All new dependencies go in the root `Cargo.toml`** under `[workspace.dependencies]`, then inherit them in each crate with `{ workspace = true }`.
 4. **`#[tokio::main]` lives only in `main.rs`** — all other async entry points are plain `async fn`.

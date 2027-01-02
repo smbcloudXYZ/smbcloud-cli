@@ -39,9 +39,9 @@ Security fixes are the exception: they can change behavior in a patch release wh
 | Panics on user-driven paths removed (GitHub OAuth callback listener, runner pickers in `project update` and project setup, `migrate`). A cancelled prompt now returns an error message. | Done |
 | MCP docs and README quote no tool count, so they cannot drift from the router | Done |
 | MCP Registry release publishes. The NuGet wait loop used to give up after about 10 minutes, before NuGet finished indexing; it now waits the full 30 minutes. 1.0.0 is live and marked latest. | Done |
-| `cargo install smbcloud-cli` works without `CLI_CLIENT_SECRET` at compile time. Today the secret is baked in at build time, which makes the crates.io route a second-class install. See [Native (Cargo)](./cli-install.md). | Known limitation, tracked in [#107](https://github.com/smbcloudXYZ/smbcloud-cli/issues/107) |
+| `cargo install smbcloud-cli` works without `CLI_CLIENT_SECRET` at compile time. See [Native (Cargo)](./cli-install.md). | Done after 1.11.0 ([#107](https://github.com/smbcloudXYZ/smbcloud-cli/issues/107)) |
 | winget listing. The first submission is waiting on a moderator and is not a blocker, because later releases update the package through the normal update path. | Waiting, not blocking |
 
 ## Cutting 1.0.0
 
-1.0.0 shipped from this checklist. The only open item is the Cargo install limitation above, which needs an API change first and does not alter anything 1.0 freezes.
+1.0.0 shipped from this checklist. The Cargo install limitation was fixed later, without altering anything 1.0 freezes.

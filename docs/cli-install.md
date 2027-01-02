@@ -5,16 +5,10 @@ Install directly from [crates.io](https://crates.io/crates/smbcloud-cli) using C
 ## Prerequisites
 
 - [Rust](https://rustup.rs) (stable toolchain)
-- `CLI_CLIENT_SECRET` — required at compile time
-
-The `CLI_CLIENT_SECRET` value is baked into the binary at compile time. Contact [seto@smbcloud.xyz](mailto:seto@smbcloud.xyz) or check your smbCloud account dashboard to obtain it.
 
 ## Install
 
-Export the secret, then install:
-
 ```bash
-export CLI_CLIENT_SECRET=your_secret_here
 cargo install smbcloud-cli
 ```
 
@@ -27,7 +21,6 @@ smb --version
 ## Upgrade
 
 ```bash
-export CLI_CLIENT_SECRET=your_secret_here
 cargo install smbcloud-cli --force
 ```
 
@@ -41,7 +34,11 @@ cargo uninstall smbcloud-cli
 
 **`error: proc-macro derive panicked … Error loading .env file`**
 
-This error appears on older versions of `smbcloud-cli` (before `0.3.37`). Upgrade to the latest version — it reads `CLI_CLIENT_SECRET` directly from the environment at compile time and no longer requires a `.env` file.
+This error appears on older versions of `smbcloud-cli` (before `0.3.37`). Upgrade to the latest version, which needs no `.env` file.
+
+**``error: environment variable `CLI_CLIENT_SECRET` not defined at compile time``**
+
+Versions up to `1.11.0` need this variable to build. Install a later version, or use one of the [other channels](./install.md), which ship pre-built binaries.
 
 **`error[E0463]: can't find crate for std`**
 
