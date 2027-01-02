@@ -305,7 +305,7 @@ If the shell cannot find `maturin`, use:
 ### Preflight
 
 1. Confirm the crate version in `crates/cli/Cargo.toml`.
-2. Make sure `.env` exists with `CLI_CLIENT_SECRET=...` because the Rust build reads it at compile time.
+2. `CLI_CLIENT_SECRET` is optional. If it is set, the Rust build compiles it in, so make sure it is the real value.
 3. If publishing from a local machine, use a PyPI API token. Trusted publishing is for CI.
 
 ### Build and upload

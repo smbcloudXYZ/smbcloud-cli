@@ -10,7 +10,6 @@ By participating in this project you agree to abide by our [Code of Conduct](COD
 
 - [Rust](https://rustup.rs/) — toolchain version is pinned in `rust-toolchain.toml` (currently 1.93)
 - [cargo-workspaces](https://github.com/pksunkara/cargo-workspaces) — for publishing (`cargo install cargo-workspaces`)
-- A `.env` file in the repo root containing `CLI_CLIENT_SECRET=<value>` — required at compile time by `dotenv_codegen`
 
 ## Getting Started
 
@@ -20,15 +19,11 @@ By participating in this project you agree to abide by our [Code of Conduct](COD
    git clone https://github.com/your-username/smbcloud-cli.git
    cd smbcloud-cli
    ```
-3. Create the `.env` file (ask a maintainer for the value, or use a local stub for offline work):
-   ```sh
-   echo "CLI_CLIENT_SECRET=your_secret_here" > .env
-   ```
-4. Verify everything compiles:
+3. Verify everything compiles:
    ```sh
    cargo check --workspace
    ```
-5. Create a branch for your work:
+4. Create a branch for your work:
    ```sh
    git checkout development && git checkout -b feature/<slug>
    ```

@@ -34,7 +34,9 @@ pub mod tenant;
 mod token;
 pub mod ui;
 
+/// The client the API sees. `CLI_CLIENT_SECRET` is optional at compile time: the
+/// CLI is a public client, and an empty secret is left out of the request.
 pub(crate) fn client() -> (&'static SmbClient, &'static str) {
-    let secret = env!("CLI_CLIENT_SECRET");
+    let secret = option_env!("CLI_CLIENT_SECRET").unwrap_or_default();
     (&SmbClient::Cli, secret)
 }

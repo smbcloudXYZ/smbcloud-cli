@@ -99,7 +99,7 @@ as `npm`, `nuget` and `pypi`, split into `smbcloud-cli/` and `xcrs/` subdirector
 
 `smbcloud-auth-sdk-wasm` targets `wasm32-unknown-unknown` and cannot build or test on the host — it is always excluded from workspace clippy/test and checked separately: `cargo check -p smbcloud-auth-sdk-wasm --target wasm32-unknown-unknown`.
 
-`CLI_CLIENT_SECRET` (see `.env.example`) is the OAuth client-credentials secret read at runtime; tests and `cargo check` don't need it, but login flows against a real API do.
+`CLI_CLIENT_SECRET` is optional and read at compile time (`option_env!` in `crates/cli/src/lib.rs`). The CLI is a public client: with no value, requests carry `client_id` only. Release builds still set it. A wrong value is refused by the API, so leave it unset rather than using a placeholder.
 
 ## Releases
 

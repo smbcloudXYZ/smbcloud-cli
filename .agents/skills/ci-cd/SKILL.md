@@ -837,7 +837,7 @@ When the main `README.MD` changes its tagline, logo URL, quick start commands, o
 When a new platform is added to any release matrix (e.g. `linux-arm64`), update the platform support table in `packaging/npm/smbcloud-cli/README.md` and `packaging/pypi/smbcloud-cli/README.md` in the same PR.
 
 **Use workflow-level `env:` for compile-time secrets, not `$GITHUB_ENV` export steps**
-Compile-time secrets like `CLI_CLIENT_SECRET` (read by `env!()`) must be available to every `cargo` invocation across all platforms. Writing to `$GITHUB_ENV` in a separate step is unreliable: it does not propagate into Docker containers, and on Windows runners the default PowerShell shell does not expand `"$GITHUB_ENV"` correctly.
+Compile-time secrets like `CLI_CLIENT_SECRET` (read by `option_env!()`) must be available to every `cargo` invocation across all platforms. Writing to `$GITHUB_ENV` in a separate step is unreliable: it does not propagate into Docker containers, and on Windows runners the default PowerShell shell does not expand `"$GITHUB_ENV"` correctly.
 
 Declare the secret in the workflow-level `env:` block:
 
@@ -866,7 +866,7 @@ Fix: add `docker-options: -e CLI_CLIENT_SECRET` to the `Build wheel` step:
     docker-options: -e CLI_CLIENT_SECRET
 ```
 
-`-e CLI_CLIENT_SECRET` tells `docker run` to forward that variable from the runner process into the container. Windows and macOS legs are unaffected (they do not use Docker). Without this, `env!("CLI_CLIENT_SECRET")` fails only on Linux manylinux legs while all other platforms succeed — making the root cause easy to miss.
+`-e CLI_CLIENT_SECRET` tells `docker run` to forward that variable from the runner process into the container. Windows and macOS legs are unaffected (they do not use Docker). Without this, the Linux manylinux wheels are built with no secret while every other platform has one, and the build still succeeds.
 
 **PyPI blocks short and protocol-reserved package names**
 PyPI maintains a blocklist of names that are too generic or conflict with well-known protocols and tools. `smb` is blocked because it is the name of the Windows SMB/CIFS file sharing protocol. Attempting to publish a package named `smb` returns `400 The name 'smb' isn't allowed`. There is no workaround — the name cannot be registered regardless of who owns it. If you need `uvx <name>` to work without `--from`, the package name and binary name must match AND the package name must not be on the blocklist. For this repo, `uvx --from smbcloud-cli smb` is the correct form.
