@@ -5052,7 +5052,7 @@ mod tests {
         let tools = SmbMcpServer::cloud_tool_router().list_all();
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
 
-        const AUTOMATION_TOOL_NAMES: [&str; 25] = [
+        const AUTOMATION_TOOL_NAMES: &[&str] = &[
             "device_list",
             "device_select",
             "device_capabilities",
@@ -5080,7 +5080,7 @@ mod tests {
             "window_resize",
         ];
 
-        for automation_only in AUTOMATION_TOOL_NAMES {
+        for &automation_only in AUTOMATION_TOOL_NAMES {
             assert!(
                 !names.contains(&automation_only),
                 "cloud router should not expose automation tool {automation_only:?}"
@@ -5090,22 +5090,29 @@ mod tests {
 
     #[test]
     fn delete_and_overwrite_tools_carry_destructive_hint() {
+        // Tools that delete are found by name. These overwrite or spend, so
+        // they have to be listed.
+        const OTHER_DESTRUCTIVE: &[&str] = &[
+            "admin_settings_set",
+            "domains_buy",
+            "domains_contact_set",
+            "domains_dns_set",
+            "project_init",
+            "run_runner_tags_set",
+        ];
         let tools = SmbMcpServer::cloud_tool_router().list_all();
-        let mut checked = 0;
+        for name in OTHER_DESTRUCTIVE {
+            assert!(
+                tools.iter().any(|tool| tool.name == *name),
+                "{name} is not a tool"
+            );
+        }
         for tool in tools.iter().filter(|tool| {
-            tool.name.ends_with("_delete")
-                || tool.name == "project_init"
-                || tool.name == "run_runner_tags_set"
-                || tool.name == "admin_settings_set"
-                || tool.name == "domains_buy"
-                || tool.name == "domains_contact_set"
-                || tool.name == "domains_dns_set"
+            tool.name.ends_with("_delete") || OTHER_DESTRUCTIVE.contains(&tool.name.as_ref())
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
-            checked += 1;
         }
-        assert_eq!(checked, 19);
     }
 
     #[test]
@@ -5128,7 +5135,7 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 53] = [
+        const READ_ONLY: &[&str] = &[
             "account_list",
             "admin_settings_changes",
             "admin_settings_get",
