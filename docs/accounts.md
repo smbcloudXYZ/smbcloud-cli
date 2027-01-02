@@ -32,7 +32,8 @@ logged in, the command stops; it never falls back to the active one. An empty
 name is an error too.
 
 `login`, `logout` and `switch` do not take `--account`. `smb --account
-me@example.com agent` locks the agent's smbCloud tools to that account.
+me@example.com agent` locks the agent's smbCloud tools to that account. An MCP
+session has its own account, tenant and project: see [MCP Server](mcp.md).
 
 ## What is kept per account
 

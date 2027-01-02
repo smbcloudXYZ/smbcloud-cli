@@ -10,37 +10,43 @@
 //! is the JSON-RPC channel and must stay free of console output. Logging still
 //! goes to the on-disk log file (set up by `main`), never to stdout.
 //!
-//! Tools that select a tenant/project (`tenant_use`, `project_use`) persist
-//! that choice to the same `~/.smb[-dev]/config.toml` the CLI itself reads
-//! (see `crate::session_config`) — an MCP session and a terminal session
-//! share state.
+//! The account, tenant and project are the session's own (see
+//! `crate::mcp_session`): they start from what the CLI has saved, and
+//! `account_use`, `tenant_use` and `project_use` change this process only.
 
 use crate::mail::render::mail_inbox_next_steps;
 use {
     crate::tenant::tenant_client::TransferAction,
     crate::{
-        account::lib::is_logged_in,
+        account::{lib::is_logged_in, migrate::migrate_legacy},
+        account_context,
+        accounts::Accounts,
         cli::McpScope,
         client,
         cloud_auth::sending::{
             change_sending, login_from_environment, publish_to_namecheap, sending_status,
             SendingAction,
         },
-        deploy::env_vars::{check_name, Import},
+        deploy::{
+            env_vars::{check_name, Import},
+            process_deploy_artifact::env_token,
+        },
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
             send::{send_mail, OutboundEmail},
         },
+        mcp_session::McpSession,
         project::crud_create::{create_workspace, write_smb_config, AppInput, RepoInput},
         token::get_smb_token::get_smb_token,
     },
     anyhow::{anyhow, Result},
     rmcp::{
-        handler::server::{wrapper::Parameters, ServerHandler},
+        handler::server::{tool::ToolCallContext, wrapper::Parameters, ServerHandler},
         model::{
-            CallToolResult, ContentBlock, Implementation, ListResourcesResult, MetaObject,
-            PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
-            ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerConfig,
+            CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+            ListResourcesResult, MetaObject, PaginatedRequestParams, ReadResourceRequestParams,
+            ReadResourceResponse, ReadResourceResult, Resource, ResourceContents,
+            ServerCapabilities, ServerConfig,
         },
         service::RequestContext,
         tool, tool_handler, tool_router, ErrorData, RoleServer, ServiceExt,
@@ -102,6 +108,7 @@ use {
 /// so every tool talks to the same API host and on-disk state dir.
 pub struct SmbMcpServer {
     environment: Environment,
+    session: McpSession,
 }
 
 #[path = "mcp_xcrs.rs"]
@@ -109,7 +116,10 @@ mod mcp_xcrs;
 
 impl SmbMcpServer {
     pub fn new(environment: Environment) -> Self {
-        Self { environment }
+        Self {
+            environment,
+            session: McpSession::new(account_context::named()),
+        }
     }
 
     /// Resolve the stored auth token, mapping "not logged in" and read failures
@@ -142,6 +152,12 @@ impl SmbMcpServer {
         .await
         .map_err(to_error_data)?;
         json_result(&transfer)
+    }
+
+    fn accounts(&self) -> Result<Accounts, ErrorData> {
+        Accounts::dir(self.environment)
+            .and_then(|dir| Accounts::load(&dir))
+            .map_err(to_error_data)
     }
 
     fn access_token(&self) -> Result<String, ErrorData> {
@@ -295,6 +311,12 @@ fn mail_message_result(message: &MailMessage) -> Result<CallToolResult, ErrorDat
     let mut result = CallToolResult::success(vec![ContentBlock::json(message)?]);
     result.structured_content = Some(serde_json::json!({ "message": message }));
     Ok(result)
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AccountUseArgs {
+    /// Email or id of a logged-in account, as `account_list` shows it.
+    account: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1502,14 +1524,18 @@ fn check_init_shape(args: &ProjectInitArgs) -> Result<(), ErrorData> {
 /// MCP JSON-RPC channel, so they can't run in-process. A child keeps both
 /// isolated and reuses every deploy path unchanged; `--ci` makes any prompt
 /// fail fast instead of blocking.
+///
+/// `account` is passed on, or the child would act as the active account.
 async fn run_cli_subcommand(
     environment: Environment,
+    account: Option<i32>,
     cwd: &Path,
     args: &[&str],
 ) -> Result<CallToolResult, ErrorData> {
     let executable = std::env::current_exe().map_err(to_error_data)?;
     let mut child = Command::new(executable)
         .args(["-e", environment.to_str(), "--ci"])
+        .args(account.map(|id| format!("--account={id}")))
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -1559,6 +1585,41 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&user)
+    }
+
+    #[tool(
+        description = "List the smbCloud accounts logged in on this computer: id, email, and \
+                       which one this session acts as. A locked session shows only its own.",
+        annotations(title = "List Accounts", read_only_hint = true)
+    )]
+    async fn account_list(&self) -> Result<CallToolResult, ErrorData> {
+        json_result(&self.session.list(&self.accounts()?))
+    }
+
+    #[tool(
+        description = "Act as another logged-in account for the rest of this session. Every \
+                       later tool call uses its token, tenant and project. The terminal and \
+                       other sessions keep theirs. Use it only when the user asked for that \
+                       account. Returns the account now in use as JSON.",
+        annotations(
+            title = "Use Account",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn account_use(
+        &self,
+        Parameters(args): Parameters<AccountUseArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let refused = |error: anyhow::Error| invalid_request(error.to_string());
+        // Before the lookup, which contacts the API for an unknown email.
+        self.session.check_unlocked().map_err(refused)?;
+        let id = account_context::resolve(self.environment, &args.account)
+            .await
+            .map_err(refused)?;
+        self.session.use_account(id).map_err(refused)?;
+        let list = self.session.list(&self.accounts()?);
+        json_result(&list.accounts.iter().find(|account| account.in_use))
     }
 
     // ── Onboarding ───────────────────────────────────────────────────────
@@ -1641,8 +1702,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Select a project for this session, persisted to the same config \
-                       CLI sessions read. Mail/Auth tools that take an optional project_id \
+        description = "Select a project for this session only; the terminal keeps its own. \
+                       Mail/Auth tools that take an optional project_id \
                        default to this project when omitted. Optionally selects one of its \
                        frontend apps too. Returns the selected project as JSON.",
         annotations(
@@ -3328,8 +3389,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Select a tenant for this session, persisted to the same config CLI \
-                       sessions read. `project_create` targets this tenant instead of the \
+        description = "Select a tenant for this session only; the terminal keeps its own. \
+                       `project_create` targets this tenant instead of the \
                        personal one while it's selected. Clears the selected project if it \
                        belongs to a different tenant. Returns the selected tenant as JSON.",
         annotations(
@@ -4503,7 +4564,13 @@ impl SmbMcpServer {
         if args.prebuilt {
             command.push("--prebuilt");
         }
-        run_cli_subcommand(self.environment, &directory, &command).await
+        // A server started with a deploy token deploys with it, unless an account
+        // was picked. Then the child reports that the two contradict each other.
+        let account = match env_token() {
+            Some(_) if !self.session.chosen() => None,
+            _ => account_context::named(),
+        };
+        run_cli_subcommand(self.environment, account, &directory, &command).await
     }
 
     #[tool(
@@ -4524,12 +4591,27 @@ impl SmbMcpServer {
         self.access_token()?;
         let directory = require_directory(&args.cwd)?;
         require_smb_config(&directory)?;
-        run_cli_subcommand(self.environment, &directory, &["migrate"]).await
+        let account = account_context::named();
+        run_cli_subcommand(self.environment, account, &directory, &["migrate"]).await
     }
 }
 
 #[tool_handler(router = Self::cloud_tool_router())]
 impl ServerHandler for SmbMcpServer {
+    /// Every tool runs as the session's account, so none has to pass it on.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let scope = self
+            .session
+            .scope(self.environment)
+            .map_err(to_error_data)?;
+        let call = ToolCallContext::new(self, request, context);
+        account_context::act_in(scope, Self::cloud_tool_router().call(call)).await
+    }
+
     fn get_info(&self) -> ServerConfig {
         // `Implementation` is `#[non_exhaustive]`, so start from the build-env
         // default and override the identity fields to report `smb`, not `rmcp`.
@@ -4547,8 +4629,9 @@ impl ServerHandler for SmbMcpServer {
         .with_instructions(
             "smbCloud CLI exposed as MCP tools. Authentication uses the token stored by \
                  `smb login`; tools run non-interactively. `tenant_use` / `project_use` select \
-                 the tenant/project context other tools default to, shared with the CLI's own \
-                 `smb tenant use` / `smb project use`. `project_init`, `deploy` and `migrate` act on a local \
+                 the tenant/project other tools default to, for this session only. Several \
+                 accounts can be logged in: `account_list` shows them, and `account_use` changes \
+                 the one this session acts as, only when the user asks. `project_init`, `deploy` and `migrate` act on a local \
                  directory given as an absolute `cwd`. Use `smb --mcp --scope automation` \
                  instead for mobile and TV app automation tools. `deployments` renders an \
                  interactive dashboard on MCP Apps hosts. When someone is new or asks \
@@ -4603,7 +4686,16 @@ pub async fn serve(environment: Environment, scope: McpScope) -> Result<()> {
         return mcp_xcrs::serve().await;
     }
 
-    let running = SmbMcpServer::new(environment)
+    // Best effort: a tool call reports the same problem to whoever can act on it.
+    let server = SmbMcpServer::new(environment);
+    if let Err(error) = migrate_legacy(environment).await {
+        tracing::warn!("Could not move the old login: {error}");
+    }
+    // Fixes the account now, not at the first tool call.
+    if let Err(error) = server.session.scope(environment) {
+        tracing::warn!("Could not read the logged-in accounts: {error}");
+    }
+    let running = server
         .serve(xcrs::mcp::compatible_stdio().await?)
         .await
         .map_err(|e| anyhow!("Failed to start MCP server: {e}"))?;
@@ -4625,6 +4717,8 @@ mod tests {
 
         for cloud_only in [
             "me",
+            "account_list",
+            "account_use",
             "onboarding_show",
             "onboarding_update",
             "project_list",
@@ -4963,7 +5057,8 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 46] = [
+        const READ_ONLY: [&str; 47] = [
+            "account_list",
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",

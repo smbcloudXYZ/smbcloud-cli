@@ -15,15 +15,30 @@ use {
         deploy::process_deploy_artifact::{env_token, TOKEN_ENV},
     },
     anyhow::{anyhow, Result},
+    smbcloud_model::project::Config,
     smbcloud_network::environment::Environment,
-    std::{future::Future, sync::OnceLock},
+    std::{
+        future::Future,
+        sync::{Arc, Mutex, OnceLock},
+    },
 };
 
 /// Set once in `main`, like CI mode, so deep code needs no extra parameter.
 static NAMED: OnceLock<i32> = OnceLock::new();
 
+/// A tenant and project selection that lives in memory.
+pub type Selection = Arc<Mutex<Config>>;
+
+/// What one task acts with, in place of the process-wide choice.
+#[derive(Clone)]
+pub struct Scope {
+    pub account: Option<i32>,
+    /// Used instead of the saved selection, and never written back to it.
+    pub selection: Option<Selection>,
+}
+
 tokio::task_local! {
-    static SCOPED: i32;
+    static SCOPED: Scope;
 }
 
 /// Resolve `name` (an email or a user id) and act as that account from here on.
@@ -66,16 +81,24 @@ pub fn refuse_deploy_token() -> Result<()> {
     }
 }
 
-/// Run `future` as account `id`, whatever the process as a whole acts as.
-pub async fn act_as<F: Future>(id: i32, future: F) -> F::Output {
-    SCOPED.scope(id, future).await
+pub async fn act_in<F: Future>(scope: Scope, future: F) -> F::Output {
+    SCOPED.scope(scope, future).await
+}
+
+/// The selection of the scope, if it has one of its own.
+pub fn selection() -> Option<Selection> {
+    SCOPED
+        .try_with(|scope| scope.selection.clone())
+        .ok()
+        .flatten()
 }
 
 /// The account named for this process or task, if any.
 pub fn named() -> Option<i32> {
     SCOPED
-        .try_with(|id| *id)
+        .try_with(|scope| scope.account)
         .ok()
+        .flatten()
         .or_else(|| NAMED.get().copied())
 }
 
@@ -113,6 +136,14 @@ mod tests {
         accounts.upsert(1, "one@example.com", "t1");
         accounts.upsert(2, "two@example.com", "t2");
         accounts
+    }
+
+    async fn act_as<F: Future>(id: i32, future: F) -> F::Output {
+        let scope = Scope {
+            account: Some(id),
+            selection: None,
+        };
+        act_in(scope, future).await
     }
 
     fn token(accounts: &Accounts) -> Option<String> {

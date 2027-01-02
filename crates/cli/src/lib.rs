@@ -22,6 +22,7 @@ pub mod interface;
 #[path = "cloud-mail/mod.rs"]
 pub mod mail;
 pub mod mcp;
+mod mcp_session;
 pub mod onboarding;
 pub mod private_file;
 pub mod project;

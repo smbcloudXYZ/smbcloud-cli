@@ -36,8 +36,7 @@ For building and starting the native runners, see
 
    This stores the account in `~/.smb/accounts.json` (`~/.smb-dev/accounts.json` in the `dev`
    environment). Every MCP tool call reuses that token; there's nothing
-   client-specific to configure for auth. A terminal session and an agent session share the same
-   token and the same selected tenant and project (`smb tenant use`, `smb project use`).
+   client-specific to configure for auth.
 
 ## Connect your client
 
@@ -160,6 +159,32 @@ a local dev API instead of production:
 }
 ```
 
+## Session state: account
+
+The server acts as the account that was active when it started, and stays on it.
+`smb switch` in a terminal does not move a running session. If you are logged in
+to several accounts ([Multiple accounts](./accounts.md)):
+
+- **`account_list`** shows them and which one the session acts as.
+- **`account_use`** changes it for this session only.
+
+To lock a server to one account, name it where the client starts the server.
+`account_use` is then refused, and `account_list` shows only that account:
+
+```json
+{
+  "mcpServers": {
+    "smbcloud-work": {
+      "command": "smb",
+      "args": ["--mcp", "--account", "me@example.com"]
+    }
+  }
+}
+```
+
+The lock covers the smbCloud tools. An agent that can also run shell commands can
+still start `smb` as any account logged in on the computer.
+
 ## Session state: tenant and project selection
 
 Several tools take an optional `project_id`, and project creation targets
@@ -171,10 +196,9 @@ whichever tenant is currently selected. Two tools manage that selection:
   optional `project_id` (Mail apps, Auth apps) default to it when omitted.
   Pass `frontend_app_id` to select one of the project's frontend apps too.
 
-Both persist to `~/.smb/config.toml` (`~/.smb-dev/config.toml` in `dev`) — the
-same file `smb tenant use` / `smb project use` write from the terminal. Switch
-context in a chat with an agent, then run `smb project list` in a terminal a
-minute later, and it reflects the same selection. Selecting a tenant that the
+The session starts from what `smb tenant use` and `smb project use` saved for its
+account. A selection made in the chat lasts until the server stops, and changes
+neither the terminal nor other sessions. Selecting a tenant that the
 current project doesn't belong to clears the project selection, so a stale
 cross-tenant `project_id` can never linger silently.
 
@@ -189,6 +213,8 @@ not a separate MCP-specific shape.
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `me` | _(none)_ | The authenticated user. |
+| `account_list` | _(none)_ | The logged-in accounts (`id`, `email`, `in_use`) and whether the session is `locked`. Never a token. |
+| `account_use` | `account` (email or id) | The account now in use, for this session only. |
 
 ### Onboarding
 
@@ -210,7 +236,7 @@ phone number was given.
 | --- | --- | --- |
 | `project_list` | _(none)_ | The user's projects. |
 | `project_show` | `id` | A single project by ID. |
-| `project_use` | `id`, `frontend_app_id` (optional, must belong to the project) | The selected project. Persists the selection (see above). |
+| `project_use` | `id`, `frontend_app_id` (optional, must belong to the project) | The selected project, for this session only. |
 | `project_create` | `name`, `description` (optional) | The created project. Targets the selected tenant, if any. |
 | `project_update` | `id`, `description`, `runner` (optional) | The updated project. The runner is kept when omitted. |
 | `project_transfer` | `id`, `tenant_id` | The project after moving it to that tenant. Members of the old tenant lose access. |
@@ -301,7 +327,7 @@ tenant is bootstrapped on signup and isn't user-managed.
 | --- | --- | --- |
 | `tenant_list` | _(none)_ | The user's tenants, with role and project count. |
 | `tenant_show` | `id` | A single tenant by ID. |
-| `tenant_use` | `id` | The selected tenant. Persists the selection (see above). |
+| `tenant_use` | `id` | The selected tenant, for this session only. |
 | `tenant_new` | `name` | The created organization tenant. |
 | `tenant_update` | `id`, `name` | The renamed tenant. |
 | `tenant_member_list` | `id` | Who is in the tenant: user ID, email and role (0 owner, 1 admin, 2 member). |
@@ -665,15 +691,14 @@ project list`, and so on. There's nothing extra to install.
 
 **Do I need to log in separately for MCP?**
 No. Log in once with `smb login` on a terminal; every interface (headless,
-`--tui`, `--mcp`) reads the same token from `~/.smb/token`. `mail_send` uses it too, unless `SMB_MAIL_API_KEY` is set.
+`--tui`, `--mcp`) reads the same logins from `~/.smb/accounts.json`. `mail_send` uses it too, unless `SMB_MAIL_API_KEY` is set.
 
 **Can I run multiple smbCloud MCP servers for different environments?**
 Yes — register two entries with different `args` (e.g. one with `-e dev`, one
 without) under different names, as shown above.
 
 **Does selecting a tenant or project in an agent chat affect my terminal?**
-Yes, and vice versa — `tenant_use`/`project_use` write to the same
-`~/.smb/config.toml` the CLI itself reads, so the two stay in sync.
+No. `account_use`, `tenant_use` and `project_use` change that session only.
 
 **Is the MCP server safe to point an autonomous agent at?**
 Every write tool, including every `*_delete` tool and `deploy`, executes immediately with

@@ -313,7 +313,8 @@ const SMBCLOUD_TOOLS_NOTE: &str = "\
     smbCloud is managed through the `mcp__smbcloud__*` tools: account, tenants, projects, \
     deploys, Auth, Mail, GresIQ and Flags. Pass an absolute directory as `cwd` to the tools \
     that act on a local project. Before deploying, read the project's `.smb/config.toml`. If a \
-    tool says the user is not signed in, ask them to run `smb login` in a terminal. Look up an \
+    tool says the user is not signed in, ask them to run `smb login` in a terminal. Change the \
+    account with `account_use` only when the user asks for it. Look up an \
     ID with a list tool instead of guessing it, and say what will be lost before you delete \
     anything.";
 

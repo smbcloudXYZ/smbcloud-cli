@@ -12,7 +12,7 @@ use crate::{account_context, accounts::Accounts};
 use anyhow::{anyhow, Result};
 use smbcloud_model::{app::App, project::Config, project::Project, tenant::Tenant};
 use smbcloud_network::environment::Environment;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::PoisonError};
 
 fn config_path(env: Environment) -> Result<PathBuf> {
     let home_directory =
@@ -48,7 +48,15 @@ fn write_legacy(env: Environment, config: &Config) -> Result<()> {
 
 /// The selection of the account acted as, so each account keeps its own tenant
 /// and project. With no active account it falls back to `config.toml`.
+///
+/// An MCP session has a selection of its own, see [`crate::mcp_session`].
 pub fn read(env: Environment) -> Result<Config> {
+    if let Some(selection) = account_context::selection() {
+        return Ok(selection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone());
+    }
     let accounts = Accounts::load(&Accounts::dir(env)?)?;
     match account_context::current(&accounts)? {
         Some((_, account)) => Ok(account.session.clone()),
@@ -58,6 +66,11 @@ pub fn read(env: Environment) -> Result<Config> {
 
 /// Change that account's selection and return the result.
 fn change(env: Environment, change: impl FnOnce(&mut Config)) -> Result<Config> {
+    if let Some(selection) = account_context::selection() {
+        let mut config = selection.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut config);
+        return Ok(config.clone());
+    }
     let dir = Accounts::dir(env)?;
     if account_context::current(&Accounts::load(&dir)?)?.is_none() {
         let mut config = read_legacy(env)?;
