@@ -5,11 +5,12 @@ pub mod login;
 pub mod logout;
 pub mod me;
 pub mod migrate;
+pub mod session;
 pub mod signup;
 pub mod switch;
 
 use self::{cli::Commands, forgot::process_forgot, login::process_login, signup::process_signup};
-use crate::cli::CommandResult;
+use crate::{cli::CommandResult, project_accounts::process_projects};
 use anyhow::Result;
 use logout::process_logout;
 use smbcloud_network::environment::Environment;
@@ -23,5 +24,6 @@ pub async fn process_account(env: Environment, commands: Commands) -> Result<Com
         Commands::Switch { email } => process_switch(env, email).await,
         Commands::List {} => process_list(env).await,
         Commands::Forgot {} => process_forgot(env).await,
+        Commands::Projects { forget } => process_projects(env, forget),
     }
 }

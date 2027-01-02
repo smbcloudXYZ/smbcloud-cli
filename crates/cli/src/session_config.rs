@@ -8,11 +8,11 @@
 //! lives in the home directory and tracks which tenant/project the CLI
 //! session is currently operating against, independent of cwd.
 
-use crate::accounts::Accounts;
+use crate::{account_context, accounts::Accounts};
 use anyhow::{anyhow, Result};
 use smbcloud_model::{app::App, project::Config, project::Project, tenant::Tenant};
 use smbcloud_network::environment::Environment;
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::PoisonError};
 
 fn config_path(env: Environment) -> Result<PathBuf> {
     let home_directory =
@@ -46,26 +46,44 @@ fn write_legacy(env: Environment, config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// The selection of the active account, so each account keeps its own tenant
+/// The selection of the account acted as, so each account keeps its own tenant
 /// and project. With no active account it falls back to `config.toml`.
+///
+/// An MCP session has a selection of its own, see [`crate::mcp_session`].
 pub fn read(env: Environment) -> Result<Config> {
+    if let Some(selection) = account_context::selection() {
+        return Ok(selection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone());
+    }
     let accounts = Accounts::load(&Accounts::dir(env)?)?;
-    match accounts.active() {
+    match account_context::current(&accounts)? {
         Some((_, account)) => Ok(account.session.clone()),
         None => read_legacy(env),
     }
 }
 
-pub fn write(env: Environment, config: &Config) -> Result<()> {
-    let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
-    match accounts.active_mut() {
-        Some(account) => {
-            account.session = config.clone();
-            accounts.save(&dir)
-        }
-        None => write_legacy(env, config),
+/// Change that account's selection and return the result.
+fn change(env: Environment, change: impl FnOnce(&mut Config)) -> Result<Config> {
+    if let Some(selection) = account_context::selection() {
+        let mut config = selection.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut config);
+        return Ok(config.clone());
     }
+    let dir = Accounts::dir(env)?;
+    if account_context::current(&Accounts::load(&dir)?)?.is_none() {
+        let mut config = read_legacy(env)?;
+        change(&mut config);
+        write_legacy(env, &config)?;
+        return Ok(config);
+    }
+    Accounts::update(&dir, |accounts| {
+        let account = account_context::current_mut(accounts)?
+            .ok_or_else(|| anyhow!("You are not logged in. Run `smb login` first."))?;
+        change(&mut account.session);
+        Ok(account.session.clone())
+    })
 }
 
 pub fn current_project_id(env: Environment) -> Result<Option<String>> {
@@ -83,32 +101,29 @@ pub fn current_tenant_id(env: Environment) -> Result<Option<String>> {
 /// Selects a project for the session. Clears any previously selected
 /// app — it belonged to the old project and no longer applies.
 pub fn set_current_project(env: Environment, project: Project, app: Option<App>) -> Result<Config> {
-    let mut config = read(env)?;
-    config.current_project = Some(project);
-    config.current_frontend_app = app;
-    write(env, &config)?;
-    Ok(config)
+    change(env, |config| {
+        config.current_project = Some(project);
+        config.current_frontend_app = app;
+    })
 }
 
 /// Selects a tenant for the session. A previously selected project that
 /// belongs to a different tenant is no longer in scope, so it (and its
 /// app) is cleared along with it.
 pub fn set_current_tenant(env: Environment, tenant: Tenant) -> Result<Config> {
-    let mut config = read(env)?;
+    change(env, |config| {
+        let project_still_in_scope = config
+            .current_project
+            .as_ref()
+            .and_then(|project| project.tenant_id)
+            == Some(tenant.id);
+        if !project_still_in_scope {
+            config.current_project = None;
+            config.current_frontend_app = None;
+        }
 
-    let project_still_in_scope = config
-        .current_project
-        .as_ref()
-        .and_then(|project| project.tenant_id)
-        == Some(tenant.id);
-    if !project_still_in_scope {
-        config.current_project = None;
-        config.current_frontend_app = None;
-    }
-
-    config.current_tenant = Some(tenant);
-    write(env, &config)?;
-    Ok(config)
+        config.current_tenant = Some(tenant);
+    })
 }
 
 #[cfg(test)]

@@ -1,10 +1,13 @@
 use {
     crate::{
         account::login::process_login,
+        account_context,
         cli::CommandResult,
         client,
         deploy::{
-            config::{check_project, credentials, get_config, overlay_server_config},
+            config::{
+                check_app_in_project, check_project, credentials, get_config, overlay_server_config,
+            },
             git::remote_deployment_setup,
             hooks,
             process_deploy_artifact::{
@@ -16,6 +19,7 @@ use {
             process_deploy_rust::process_deploy_rust,
             process_deploy_static_site::{process_deploy_sveltekit, process_deploy_vite_spa},
             process_deploy_swift::process_deploy_swift,
+            project_account::use_project_account,
             remote_messages::{build_next_app, start_server},
         },
         token::{get_smb_token::get_smb_token, is_logged_in::is_logged_in},
@@ -310,6 +314,8 @@ pub async fn process_deploy(
     if let Some(token) = env_token() {
         return process_deploy_with_token(env, project_name, options, token).await;
     }
+    // With --all, the account of the target before this one is not this one's.
+    account_context::use_for_project(None);
     if crate::ci::is_ci() && env_token_is_blank() {
         return Err(anyhow!(fail_message(&format!(
             "{TOKEN_ENV} is set but empty. Provision the deploy token, or unset the variable \
@@ -342,11 +348,18 @@ pub async fn process_deploy(
     // When omitted and the root project is a monorepo, prompt the user to pick.
     config = select_project(config, project_name)?;
 
-    overlay_server_config(env, &access_token, &mut config).await;
+    // From here on the token, `me` and the SSH key follow the project's account.
+    use_project_account(env, config.project.id)
+        .await
+        .map_err(|error| anyhow!(fail_message(&error.to_string())))?;
+    let access_token = get_smb_token(env)?;
 
     // Validate that the logged-in user has access to this project before doing
     // any work — applies to every deployment path including vite-spa.
     check_project(env, &access_token, config.project.id).await?;
+    check_app_in_project(env, &access_token, &config.project).await?;
+
+    overlay_server_config(env, &access_token, &mut config).await;
 
     // Apps the server publishes as artifacts deploy over HTTPS: no SSH key,
     // no host pinning, no `me`. Everything else keeps the SSH paths below.

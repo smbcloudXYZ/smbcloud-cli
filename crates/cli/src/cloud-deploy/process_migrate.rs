@@ -1,9 +1,10 @@
 use {
     crate::{
         account::login::process_login,
+        account_context,
         cli::CommandResult,
         client,
-        deploy::config::get_config,
+        deploy::{config::get_config, project_account::use_project_account},
         token::{get_smb_token::get_smb_token, is_logged_in::is_logged_in},
         ui::{fail_message, succeed_message, succeed_symbol},
     },
@@ -250,6 +251,17 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
         });
     }
 
+    // Settle every project's account before anything is sent, so a project that
+    // needs another one stops the whole migration.
+    let mut tokens = HashMap::new();
+    for project in &to_migrate {
+        use_project_account(env, project.id)
+            .await
+            .map_err(|error| anyhow!(fail_message(&error.to_string())))?;
+        tokens.insert(project.id, get_smb_token(env)?);
+    }
+    account_context::use_for_project(None);
+
     let spinner = Spinner::new(
         spinners::Spinners::Hamburger,
         succeed_message("Migrating deploy config to server..."),
@@ -308,7 +320,8 @@ pub async fn process_migrate(env: Environment) -> Result<CommandResult> {
             }
         };
 
-        match update_deploy_config(env, client(), access_token.clone(), &app_id, &payload).await {
+        let token = tokens.get(&project.id).unwrap_or(&access_token).clone();
+        match update_deploy_config(env, client(), token, &app_id, &payload).await {
             Ok(_) => {
                 println!("    {} Migrated successfully.", succeed_symbol());
                 migrated += 1;

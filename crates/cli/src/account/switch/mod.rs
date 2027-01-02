@@ -12,15 +12,18 @@ use {
     smbcloud_auth::me::me,
     smbcloud_network::environment::Environment,
     spinners::Spinner,
+    std::path::Path,
 };
 
 /// Find an account by email. A miss refreshes every stored email first, since
 /// the account may have changed it since it was last seen.
-pub async fn find_account(env: Environment, accounts: &mut Accounts, email: &str) -> Result<i32> {
+pub async fn find_account(env: Environment, email: &str) -> Result<i32> {
+    let dir = Accounts::dir(env)?;
+    let accounts = Accounts::load(&dir)?;
     if let Some(id) = accounts.find_by_email(email) {
         return Ok(id);
     }
-    refresh_emails(env, accounts).await;
+    let accounts = refresh_emails(env, &dir, accounts).await?;
     accounts.find_by_email(email).ok_or_else(|| {
         let signed_in = accounts.emails().join(", ");
         if signed_in.is_empty() {
@@ -32,26 +35,37 @@ pub async fn find_account(env: Environment, accounts: &mut Accounts, email: &str
 }
 
 /// Ask the API who each token belongs to and correct the stored label.
-async fn refresh_emails(env: Environment, accounts: &mut Accounts) {
-    let tokens: Vec<(i32, String)> = accounts
-        .accounts
-        .iter()
-        .map(|(id, account)| (*id, account.token.clone()))
-        .collect();
-    for (id, token) in tokens {
-        if let Ok(user) = me(env, client(), &token).await {
-            accounts.relabel(id, &user.email);
+async fn refresh_emails(env: Environment, dir: &Path, accounts: Accounts) -> Result<Accounts> {
+    let mut emails = Vec::new();
+    for (id, account) in &accounts.accounts {
+        if let Ok(user) = me(env, client(), &account.token).await {
+            if user.email != account.email {
+                emails.push((*id, user.email));
+            }
         }
     }
+    if emails.is_empty() {
+        return Ok(accounts);
+    }
+    relabel(dir, &emails)
+}
+
+fn relabel(dir: &Path, emails: &[(i32, String)]) -> Result<Accounts> {
+    Accounts::update(dir, |accounts| {
+        for (id, email) in emails {
+            accounts.relabel(*id, email);
+        }
+        Ok(accounts.clone())
+    })
 }
 
 pub async fn process_switch(env: Environment, email: Option<String>) -> Result<CommandResult> {
     migrate_legacy(env).await?;
     let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
+    let accounts = Accounts::load(&dir)?;
 
     let id = match email {
-        Some(email) => find_account(env, &mut accounts, &email).await?,
+        Some(email) => find_account(env, &email).await?,
         None => match accounts.next()? {
             Next::Toggle(id) => id,
             Next::Prompt => {
@@ -78,9 +92,10 @@ pub async fn process_switch(env: Environment, email: Option<String>) -> Result<C
         },
     };
 
-    accounts.set_active(id)?;
-    let email = accounts.accounts[&id].email.clone();
-    accounts.save(&dir)?;
+    let email = Accounts::update(&dir, |accounts| {
+        accounts.set_active(id)?;
+        Ok(accounts.accounts[&id].email.clone())
+    })?;
 
     let mut msg = format!("Switched to {}.", highlight(&email));
     if std::env::var("SMB_TOKEN").is_ok_and(|token| !token.trim().is_empty()) {
@@ -99,7 +114,7 @@ pub async fn process_switch(env: Environment, email: Option<String>) -> Result<C
 pub async fn process_list(env: Environment) -> Result<CommandResult> {
     migrate_legacy(env).await?;
     let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
+    let accounts = Accounts::load(&dir)?;
 
     if accounts.is_empty() {
         return Ok(CommandResult {
@@ -117,15 +132,14 @@ pub async fn process_list(env: Environment) -> Result<CommandResult> {
         .iter()
         .map(|(id, a)| (*id, a.email.clone(), a.token.clone()))
         .collect();
-    let mut relabelled = false;
+    let mut relabelled = Vec::new();
     for (id, stored_email, token) in snapshot {
         let (email, valid) = match me(env, client(), &token).await {
             Ok(user) => (user.email, true),
             Err(_) => (stored_email.clone(), false),
         };
         if valid && email != stored_email {
-            accounts.relabel(id, &email);
-            relabelled = true;
+            relabelled.push((id, email.clone()));
         }
         let active = accounts.active == Some(id);
         let mark = if active { "✓" } else { "-" };
@@ -137,8 +151,8 @@ pub async fn process_list(env: Environment) -> Result<CommandResult> {
         };
         println!("{mark} {}{suffix}{state}", highlight(&email));
     }
-    if relabelled {
-        accounts.save(&dir)?;
+    if !relabelled.is_empty() {
+        relabel(&dir, &relabelled)?;
     }
 
     Ok(CommandResult {

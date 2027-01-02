@@ -6,7 +6,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@smbcloud/cli@1.10.0",
+        "@smbcloud/cli@1.11.0",
         "--mcp"
       ]
     }

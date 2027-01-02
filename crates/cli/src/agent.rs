@@ -6,8 +6,12 @@
 //! the ones `smb --mcp` serves, run as a built-in MCP server.
 
 use {
-    crate::token::{
-        clear_smb_token::clear_smb_token, get_smb_token::get_smb_token, is_logged_in::is_logged_in,
+    crate::{
+        account_context,
+        token::{
+            clear_smb_token::clear_smb_token, get_smb_token::get_smb_token,
+            is_logged_in::is_logged_in,
+        },
     },
     anyhow::{bail, Context, Result},
     async_trait::async_trait,
@@ -57,7 +61,11 @@ fn smbcloud_spec() -> Option<ServerSpec> {
     }
     let environment = *AGENT_ENVIRONMENT.get()?;
     match std::env::current_exe() {
-        Ok(executable) => Some(mcp_server_spec(executable, environment)),
+        Ok(executable) => Some(mcp_server_spec(
+            executable,
+            environment,
+            account_context::named(),
+        )),
         Err(error) => {
             tracing::warn!("smbCloud tools unavailable: cannot locate this executable: {error}");
             None
@@ -65,17 +73,20 @@ fn smbcloud_spec() -> Option<ServerSpec> {
     }
 }
 
-fn mcp_server_spec(executable: PathBuf, environment: Environment) -> ServerSpec {
-    ServerSpec::stdio(
-        SMBCLOUD,
-        executable,
-        vec![
-            "--mcp".to_string(),
-            "--environment".to_string(),
-            environment.to_string(),
-        ],
-        Vec::new(),
-    )
+fn mcp_server_spec(
+    executable: PathBuf,
+    environment: Environment,
+    account: Option<i32>,
+) -> ServerSpec {
+    let mut arguments = vec![
+        "--mcp".to_string(),
+        "--environment".to_string(),
+        environment.to_string(),
+    ];
+    if let Some(id) = account {
+        arguments.extend(["--account".to_string(), id.to_string()]);
+    }
+    ServerSpec::stdio(SMBCLOUD, executable, arguments, Vec::new())
 }
 
 /// Model a session on smbCloud inference starts with.
@@ -302,7 +313,8 @@ const SMBCLOUD_TOOLS_NOTE: &str = "\
     smbCloud is managed through the `mcp__smbcloud__*` tools: account, tenants, projects, \
     deploys, Auth, Mail, GresIQ and Flags. Pass an absolute directory as `cwd` to the tools \
     that act on a local project. Before deploying, read the project's `.smb/config.toml`. If a \
-    tool says the user is not signed in, ask them to run `smb login` in a terminal. Look up an \
+    tool says the user is not signed in, ask them to run `smb login` in a terminal. Change the \
+    account with `account_use` only when the user asks for it. Look up an \
     ID with a list tool instead of guessing it, and say what will be lost before you delete \
     anything.";
 
@@ -632,15 +644,23 @@ mod tests {
 
     #[test]
     fn smbcloud_server_is_this_executable_in_mcp_mode() {
-        let spec = mcp_server_spec(PathBuf::from("/bin/smb"), Environment::Dev);
+        for (account, expected) in [
+            (None, vec!["--mcp", "--environment", "dev"]),
+            (
+                Some(7),
+                vec!["--mcp", "--environment", "dev", "--account", "7"],
+            ),
+        ] {
+            let spec = mcp_server_spec(PathBuf::from("/bin/smb"), Environment::Dev, account);
 
-        assert_eq!(spec.name, SMBCLOUD);
-        match spec.transport {
-            Transport::Stdio { command, args, .. } => {
-                assert_eq!(command, PathBuf::from("/bin/smb"));
-                assert_eq!(args, ["--mcp", "--environment", "dev"]);
+            assert_eq!(spec.name, SMBCLOUD);
+            match spec.transport {
+                Transport::Stdio { command, args, .. } => {
+                    assert_eq!(command, PathBuf::from("/bin/smb"));
+                    assert_eq!(args, expected);
+                }
+                Transport::Http { .. } => panic!("the built-in server must use stdio"),
             }
-            Transport::Http { .. } => panic!("the built-in server must use stdio"),
         }
     }
 }

@@ -2,8 +2,9 @@ use crate::tenant::{
     request::request_empty,
     url_builder::{
         build_billing_portal_url, build_deploy_checkout_url, build_deploy_plan_url,
+        build_member_removal_url, build_member_url, build_members_url,
         build_payment_method_default_url, build_payment_method_url, build_payment_methods_url,
-        build_tenant_url, build_tenants_url,
+        build_tenant_url, build_tenants_url, build_transfer_offers_url, build_transfer_url,
     },
 };
 use reqwest::Client;
@@ -12,7 +13,10 @@ use smbcloud_model::{
     deploy_plan::{BillingUrl, DeployPlan},
     error_codes::ErrorResponse,
     payment_method::{PaymentMethod, PaymentMethodList, PaymentMethodRef},
-    tenant::{Tenant, TenantCreate, TenantUpdate},
+    tenant::{
+        OldOwnerAfter, Tenant, TenantCreate, TenantMember, TenantMemberRemoval, TenantRole,
+        TenantTransfer, TenantUpdate,
+    },
 };
 use smbcloud_network::{environment::Environment, network::request};
 use smbcloud_networking::{constants::SMB_USER_AGENT, smb_client::SmbClient};
@@ -89,6 +93,70 @@ pub async fn delete_tenant(
     request_empty(builder).await
 }
 
+pub async fn get_members(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<Vec<TenantMember>, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_members_url(env, client, &tenant_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+#[derive(Serialize)]
+struct MemberRoleBody {
+    role: TenantRole,
+}
+
+pub async fn set_member_role(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+    role: TenantRole,
+) -> Result<TenantMember, ErrorResponse> {
+    let builder = Client::new()
+        .patch(build_member_url(env, client, &tenant_id, &user_id))
+        .json(&MemberRoleBody { role })
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// What `remove_member` would change, without changing it.
+pub async fn get_member_removal(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+) -> Result<TenantMemberRemoval, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_member_removal_url(env, client, &tenant_id, &user_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// Removes a member, or leaves the tenant when the user is the signed-in one.
+pub async fn remove_member(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    user_id: String,
+) -> Result<(), ErrorResponse> {
+    let builder = Client::new()
+        .delete(build_member_url(env, client, &tenant_id, &user_id))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request_empty(builder).await
+}
+
 pub async fn get_payment_methods(
     env: Environment,
     client: (&SmbClient, &str),
@@ -117,6 +185,97 @@ pub async fn set_default_payment_method(
             &tenant_id,
             &payment_method_id,
         ))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// The transfers offered to the signed-in user.
+pub async fn get_transfer_offers(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+) -> Result<Vec<TenantTransfer>, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_transfer_offers_url(env, client))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// The open transfer of a tenant.
+pub async fn get_transfer(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+) -> Result<TenantTransfer, ErrorResponse> {
+    let builder = Client::new()
+        .get(build_transfer_url(env, client, &tenant_id, None))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+#[derive(Serialize)]
+struct TransferOfferBody {
+    email: String,
+    old_owner_after: OldOwnerAfter,
+}
+
+pub async fn start_transfer(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    email: String,
+    old_owner_after: OldOwnerAfter,
+) -> Result<TenantTransfer, ErrorResponse> {
+    let builder = Client::new()
+        .post(build_transfer_url(env, client, &tenant_id, None))
+        .json(&TransferOfferBody {
+            email,
+            old_owner_after,
+        })
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT);
+    request(builder).await
+}
+
+/// What can be done to an open transfer.
+#[derive(Debug, Clone, Copy)]
+pub enum TransferAction {
+    Accept,
+    Complete,
+    Cancel,
+}
+
+impl TransferAction {
+    fn route(self) -> &'static str {
+        match self {
+            TransferAction::Accept => "accept",
+            TransferAction::Complete => "complete",
+            TransferAction::Cancel => "cancel",
+        }
+    }
+}
+
+pub async fn act_on_transfer(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: String,
+    tenant_id: String,
+    action: TransferAction,
+) -> Result<TenantTransfer, ErrorResponse> {
+    let builder = Client::new()
+        .post(build_transfer_url(
+            env,
+            client,
+            &tenant_id,
+            Some(action.route()),
+        ))
+        // Rails answers a POST with no body only when its length is given.
+        .body("")
         .header("Authorization", access_token)
         .header("User-agent", SMB_USER_AGENT);
     request(builder).await

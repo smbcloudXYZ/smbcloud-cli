@@ -2,7 +2,9 @@ use {
     reqwest::Client,
     smbcloud_model::{account::SmbAuthorization, error_codes::ErrorResponse},
     smbcloud_network::{environment::Environment, network::request},
-    smbcloud_networking::{constants::PATH_RESET_PASSWORD_INSTRUCTIONS, smb_client::SmbClient},
+    smbcloud_networking::{
+        add_client_params, constants::PATH_RESET_PASSWORD_INSTRUCTIONS, smb_client::SmbClient,
+    },
     url_builder::URLBuilder,
 };
 
@@ -32,9 +34,8 @@ pub fn build_resend_reset_password_instructions_url(
     url_builder
         .set_protocol(&env.api_protocol())
         .set_host(&env.api_host())
-        .add_param("client_id", client_id)
-        .add_param("client_secret", client_secret)
         .add_route(PATH_RESET_PASSWORD_INSTRUCTIONS);
+    add_client_params(&mut url_builder, client_id, client_secret);
     url_builder.build()
 }
 

@@ -1,5 +1,8 @@
 use {
-    crate::{accounts::Accounts, client, token::smb_token_file_path::smb_token_file_path},
+    crate::{
+        account_context, accounts::Accounts, client, private_file,
+        token::smb_token_file_path::smb_token_file_path,
+    },
     anyhow::{anyhow, Result},
     console::style,
     log::debug,
@@ -17,7 +20,6 @@ use {
     },
     spinners::Spinner,
     std::{
-        fs::{create_dir_all, OpenOptions},
         io::{BufRead, BufReader, Write},
         net::{TcpListener, TcpStream},
         sync::mpsc::{self, Receiver, Sender},
@@ -63,10 +65,7 @@ pub async fn authorize_github(env: &Environment) -> Result<SmbAuthorization> {
     debug!("Waiting for code from channel...");
 
     match rx.recv() {
-        Ok(code) => {
-            debug!("Got code from channel: {:#?}", code);
-            process_connect_github(*env, code).await
-        }
+        Ok(code) => process_connect_github(*env, code).await,
         Err(e) => {
             let error = anyhow!("Failed to get code from channel: {e}");
             Err(error)
@@ -92,8 +91,6 @@ fn handle_connection(mut stream: TcpStream, tx: Sender<String>) -> Result<()> {
         .next()
         .ok_or_else(|| anyhow!("OAuth callback connection closed without a request."))??;
 
-    debug!("Request: {:#?}", request_line);
-
     let code_regex = Regex::new(r"code=([^&]*)")?;
 
     let code = code_regex
@@ -103,7 +100,6 @@ fn handle_connection(mut stream: TcpStream, tx: Sender<String>) -> Result<()> {
     let (status_line, contents) = match code {
         Some(code) => {
             let code = code.as_str();
-            debug!("Code: {:#?}", code);
             debug!("Sending code to channel...");
             debug!("Channel: {:#?}", tx);
             match tx.send(code.to_string()) {
@@ -229,10 +225,7 @@ fn github_base_url_builder() -> URLBuilder {
 pub async fn save_token(env: Environment, response: &Response) -> Result<()> {
     let headers = response.headers();
     match headers.get("Authorization") {
-        Some(token) => {
-            debug!("{}", token.to_str()?);
-            store_token(env, token.to_str()?.to_string()).await
-        }
+        Some(token) => store_token(env, token.to_str()?.to_string()).await,
         None => Err(anyhow!(
             "Failed to get the access token from the server response."
         )),
@@ -248,13 +241,13 @@ pub async fn save_token(env: Environment, response: &Response) -> Result<()> {
 pub async fn store_token(env: Environment, token: String) -> Result<()> {
     let token = token.trim().to_string();
     let dir = Accounts::dir(env)?;
-    create_dir_all(&dir)?;
-    let mut accounts = Accounts::load(&dir)?;
 
     match me(env, client(), &token).await {
         Ok(user) => {
-            accounts.upsert(user.id, &user.email, &token);
-            accounts.save(&dir)?;
+            Accounts::update(&dir, |accounts| {
+                accounts.upsert(user.id, &user.email, &token);
+                Ok(())
+            })?;
             // The old file would otherwise outlive the account it belonged to.
             if let Some(path) = smb_token_file_path(env) {
                 std::fs::remove_file(path)?;
@@ -264,8 +257,10 @@ pub async fn store_token(env: Environment, token: String) -> Result<()> {
         Err(e) => {
             debug!("Could not look up the account for the new token: {e}");
             // Let the legacy file win until it is migrated.
-            accounts.active = None;
-            accounts.save(&dir)?;
+            Accounts::update(&dir, |accounts| {
+                accounts.active = None;
+                Ok(())
+            })?;
             write_legacy_token(&dir, &token)
         }
     }
@@ -273,21 +268,19 @@ pub async fn store_token(env: Environment, token: String) -> Result<()> {
 
 fn write_legacy_token(dir: &std::path::Path, token: &str) -> Result<()> {
     let path = dir.join("token");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(&path)?;
+    let mut file = private_file::create(&path)?;
     file.write_all(token.as_bytes())?;
     Ok(())
 }
 
-/// Whether anything is signed in: an active account or a legacy token file.
+/// Whether there is a login to act with: an account or a legacy token file.
 pub fn is_logged_in(env: Environment) -> bool {
     if let Ok(dir) = Accounts::dir(env) {
         if let Ok(accounts) = Accounts::load(&dir) {
-            if accounts.active().is_some() {
-                return true;
+            match account_context::current(&accounts) {
+                Ok(Some(_)) => return true,
+                Ok(None) => {}
+                Err(_) => return false,
             }
         }
     }

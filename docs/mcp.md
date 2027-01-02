@@ -5,7 +5,7 @@ assistant or agent (Claude Desktop, Claude Code, Cursor, Codex, or any other
 MCP-capable client) can deploy apps, send email and manage your smbCloud
 projects, tenants, Mail apps and Auth apps without you leaving the chat to run
 `smb` commands by hand. Start it with `smb --mcp`; it speaks standard MCP over
-stdio and exposes 50 tools covering the account, project, deploy, tenant, Flags,
+stdio and exposes tools covering the account, project, deploy, tenant, Flags,
 Run, GresIQ, Mail, and Auth surfaces.
 
 Don't have an assistant to connect? `smb agent` is the same tool set with an
@@ -36,8 +36,7 @@ For building and starting the native runners, see
 
    This stores the account in `~/.smb/accounts.json` (`~/.smb-dev/accounts.json` in the `dev`
    environment). Every MCP tool call reuses that token; there's nothing
-   client-specific to configure for auth. A terminal session and an agent session share the same
-   token and the same selected tenant and project (`smb tenant use`, `smb project use`).
+   client-specific to configure for auth.
 
 ## Connect your client
 
@@ -160,6 +159,38 @@ a local dev API instead of production:
 }
 ```
 
+## Session state: account
+
+The server acts as the account that was active when it started, and stays on it.
+`smb switch` in a terminal does not move a running session. If you are logged in
+to several accounts ([Multiple accounts](./accounts.md)):
+
+- **`account_list`** shows them and which one the session acts as.
+- **`account_use`** changes it for this session only.
+
+`deploy` and `migrate` use the account remembered for the project, unless you
+chose one with `account_use` or locked the server. If nothing is remembered and
+the session's account cannot open the project, they stop and name the account to
+pass to `account_use`. The tools never ask and never remember a choice
+themselves.
+
+To lock a server to one account, name it where the client starts the server.
+`account_use` is then refused, and `account_list` shows only that account:
+
+```json
+{
+  "mcpServers": {
+    "smbcloud-work": {
+      "command": "smb",
+      "args": ["--mcp", "--account", "me@example.com"]
+    }
+  }
+}
+```
+
+The lock covers the smbCloud tools. An agent that can also run shell commands can
+still start `smb` as any account logged in on the computer.
+
 ## Session state: tenant and project selection
 
 Several tools take an optional `project_id`, and project creation targets
@@ -171,10 +202,9 @@ whichever tenant is currently selected. Two tools manage that selection:
   optional `project_id` (Mail apps, Auth apps) default to it when omitted.
   Pass `frontend_app_id` to select one of the project's frontend apps too.
 
-Both persist to `~/.smb/config.toml` (`~/.smb-dev/config.toml` in `dev`) — the
-same file `smb tenant use` / `smb project use` write from the terminal. Switch
-context in a chat with an agent, then run `smb project list` in a terminal a
-minute later, and it reflects the same selection. Selecting a tenant that the
+The session starts from what `smb tenant use` and `smb project use` saved for its
+account. A selection made in the chat lasts until the server stops, and changes
+neither the terminal nor other sessions. Selecting a tenant that the
 current project doesn't belong to clears the project selection, so a stale
 cross-tenant `project_id` can never linger silently.
 
@@ -189,6 +219,8 @@ not a separate MCP-specific shape.
 | Tool | Arguments | Returns |
 | --- | --- | --- |
 | `me` | _(none)_ | The authenticated user. |
+| `account_list` | _(none)_ | The logged-in accounts (`id`, `email`, `in_use`) and whether the session is `locked`. Never a token. |
+| `account_use` | `account` (email or id) | The account now in use, for this session only. |
 
 ### Onboarding
 
@@ -210,7 +242,7 @@ phone number was given.
 | --- | --- | --- |
 | `project_list` | _(none)_ | The user's projects. |
 | `project_show` | `id` | A single project by ID. |
-| `project_use` | `id`, `frontend_app_id` (optional, must belong to the project) | The selected project. Persists the selection (see above). |
+| `project_use` | `id`, `frontend_app_id` (optional, must belong to the project) | The selected project, for this session only. |
 | `project_create` | `name`, `description` (optional) | The created project. Targets the selected tenant, if any. |
 | `project_update` | `id`, `description`, `runner` (optional) | The updated project. The runner is kept when omitted. |
 | `project_transfer` | `id`, `tenant_id` | The project after moving it to that tenant. Members of the old tenant lose access. |
@@ -282,8 +314,8 @@ next to the result:
   plain-text body is shown, never `html_body`.
 
 - `auth_app_show` and `auth_app_new` → `ui://smbcloud/auth-app.html`: a setup card with the
-  client ID (copy), the client secret (masked, with Reveal and Copy), the support email, and a
-  Sign in with Apple checklist. The secret is only present when the API returns it.
+  client ID (copy), the support email, and a Sign in with Apple checklist. No tool returns
+  the app secret; print it in a terminal with `smb auth show --id <id> --show-secret`.
 
 List views show the newest 50 rows. Other clients see the same JSON result as before. Each
 view is a single self-contained HTML document that makes no network requests; Refresh and
@@ -301,9 +333,19 @@ tenant is bootstrapped on signup and isn't user-managed.
 | --- | --- | --- |
 | `tenant_list` | _(none)_ | The user's tenants, with role and project count. |
 | `tenant_show` | `id` | A single tenant by ID. |
-| `tenant_use` | `id` | The selected tenant. Persists the selection (see above). |
+| `tenant_use` | `id` | The selected tenant, for this session only. |
 | `tenant_new` | `name` | The created organization tenant. |
 | `tenant_update` | `id`, `name` | The renamed tenant. |
+| `tenant_member_list` | `id` | Who is in the tenant: user ID, email and role (0 owner, 1 admin, 2 member). |
+| `tenant_member_set_role` | `id`, `user`, `role` (`owner`, `admin` or `member`) | The member with the new role. Only an owner can change or make an owner. |
+| `tenant_member_removal` | `id`, `user` | What removal would change: projects that move to another owner, tokens they created, mailboxes. Changes nothing. |
+| `tenant_member_remove` | `id`, `user` | Confirmation. **Destructive**: their access ends. With your own user ID you leave the tenant. |
+| `tenant_transfer_list` | _(none)_ | Tenants offered to you for transfer. |
+| `tenant_transfer_show` | `id` | The tenant's open transfer: from, to, status (0 pending, 1 accepted) and what the current owner is afterwards (0 member, 1 removed). |
+| `tenant_transfer_start` | `id`, `email`, `old_owner` (`member` or `removed`, optional) | The offer. Emails the new owner. Owners only. |
+| `tenant_transfer_accept` | `id` | The accepted transfer. You join as an owner. |
+| `tenant_transfer_complete` | `id` | The completed transfer. **Destructive**: billing moves to you and the old owner steps down. Add a payment method in the web console first if the tenant is billed. |
+| `tenant_transfer_cancel` | `id` | The cancelled transfer. |
 | `payment_method_list` | `id` | The tenant's saved payment methods (card, Link, PayPal), default marked. Adding one is web-console only. |
 | `payment_method_set_default` | `id`, `method` | Confirmation. Changes which method new charges use. |
 | `payment_method_remove` | `id`, `method` | Confirmation. **Destructive**: the method can only be re-added in the web console. |
@@ -341,6 +383,29 @@ project selected with `project_use`. The same operations are available as
 | `flags_get` | `key`, `project_id` (optional) | A single flag. |
 | `flags_upsert` | `key`, `project_id`, `name`, `description`, `on`, `overridable`, `emails`, `domains`, `percent` (all optional) | The created or changed flag. Only the fields you pass change, and `emails` and `domains` replace the existing list. |
 | `flags_delete` | `key`, `project_id` (optional) | Confirmation. **Destructive**: apps that read the flag stop seeing it. |
+
+### CRM
+
+smbCloud CRM follows up on the users of a project's Auth app. It is a paid
+product, one per team. These are for the team's owners and admins, and its
+members can read. The same operations are available as
+`smb crm list|show|projects|create|rename|delete|settings|sync`.
+
+Two things are left out on purpose. A person approves each email on the CRM
+site. An agent reads leads through the CRM's own MCP address, shown in its
+settings, which masks email addresses.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `crm_list` | _(none)_ | The CRMs of your teams. |
+| `crm_show` | `id` | One CRM. |
+| `crm_projects` | _(none)_ | Projects you manage, each with what stops it from having a CRM. |
+| `crm_create` | `project_id`, `name`, `confirm_contact` | The new CRM. |
+| `crm_rename` | `id`, `name` | The renamed CRM. |
+| `crm_delete` | `id`, `name` | Confirmation. **Destructive and irreversible**: leads, drafts and history go with it. |
+| `crm_settings_list` | `id` | The CRM's settings. |
+| `crm_setting_set` | `id`, `key`, `value`, `confirm` (optional) | The changed setting. Some settings need `confirm`. |
+| `crm_leads_sync` | `id` | Counts of leads added, verified, closed and reopened. |
 
 ### Run runners
 
@@ -418,8 +483,40 @@ A Mail app owns one domain's mail routing; it belongs to a project.
 | `mail_list` | `project_id` (optional, defaults to the selected project) | The user's Mail apps. |
 | `mail_show` | `id` | A single Mail app by ID. |
 | `mail_new` | `name`, `domain`, `project_id` (optional), `aws_region` (optional) | The created Mail app. |
-| `mail_update` | `id`, `name`/`domain`/`aws_region` (at least one) | The updated Mail app. |
+| `mail_update` | `id`, `name`/`domain`/`aws_region`/`sender_legal_name`/`sender_postal_address` (at least one) | The updated Mail app. |
 | `mail_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+
+### Mail lists, broadcasts and sequences
+
+Marketing broadcasts reach only contacts who said yes. A service notice, made by
+passing `service_reason`, is for the person's own account and must not promote
+anything.
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `mail_audience_list` | `app_id` | The app's contact lists. |
+| `mail_audience_new` | `app_id`, `name`, `description` (optional) | The created list. |
+| `mail_audience_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+| `mail_contact_list` | `audience_id` | The contacts and their consent. |
+| `mail_contact_add` | `audience_id`, `email`, `first_name`/`last_name` (optional) | The created contact. |
+| `mail_contact_import` | `audience_id`, `text` (`email,first_name,last_name` lines) | Counts of created, skipped and invalid. |
+| `mail_contact_delete` | `id` | Confirmation. **Destructive.** |
+| `mail_broadcast_list` | `app_id` | The app's broadcasts. |
+| `mail_broadcast_show` | `id` | The broadcast and, once sent, delivery numbers. |
+| `mail_broadcast_new` | `app_id`, `audience_id`, `from_email`, `subject`, `body_html`/`body_text`, `from_name`/`service_reason` (optional) | The saved draft. Nothing is sent. |
+| `mail_broadcast_update` | `id`, any draft field, `marketing` (optional) | The updated broadcast. |
+| `mail_broadcast_check` | `id` | Recipient and skipped counts, and the rendered email. |
+| `mail_broadcast_test` | `id` | Sends to the signed-in user only. |
+| `mail_broadcast_send` | `id`, `expected_recipients`, `scheduled_at` (optional) | The queued or scheduled broadcast. **Cannot be taken back.** |
+| `mail_broadcast_cancel` | `id` | The canceled broadcast. |
+| `mail_broadcast_delete` | `id` | Confirmation. |
+| `mail_sequence_list` | `app_id` | The sequences with their emails. |
+| `mail_sequence_new` | `app_id`, `name`, `from_email`, `service_reason`, `steps` (one or two), `from_name` (optional) | The created sequence. |
+| `mail_sequence_update` | `id`, any of the above, `status` (`active` or `paused`) | The updated sequence. |
+| `mail_sequence_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+
+Consent cannot be claimed through MCP. Import it with
+`smb mail contact import --consent-source … --consented-at …`.
 
 ### Sending email
 
@@ -486,6 +583,9 @@ users; it belongs to a project.
 | `auth_app_new` | `name`, `project_id` (optional), `support_email` (optional) | The created Auth app. |
 | `auth_app_update` | `id`, `name`/`support_email` (at least one) | The updated Auth app. |
 | `auth_app_delete` | `id` | Confirmation. **Destructive and irreversible.** |
+| `auth_branding_show` | `id` | The name, logo URL and accent colour of the sign-in pages and emails, and each OAuth client's own values, which replace them. |
+| `auth_branding_set` | `id`, `client` (optional), `name`/`logo_url`/`accent_color` (at least one; `""` restores the default) | The saved values. Live at once. |
+| `auth_clients_list` | `id` | The app's OAuth clients: client ID, redirect URIs and branding. |
 | `auth_sending_show` | `id` | The sending domain (the support email's): its DNS records, and whether it is verified and allowed. |
 | `auth_sending_setup` | `id` | Registers the domain and returns the records to publish. The team must have verified the domain or its parent. |
 | `auth_sending_publish` | `id` | Writes the records into the team's Namecheap zone, leaving MX and SPF alone. Login from `NAMECHEAP_API_USER` and `NAMECHEAP_API_KEY` in the server's environment, else the team's saved one. |
@@ -629,15 +729,14 @@ project list`, and so on. There's nothing extra to install.
 
 **Do I need to log in separately for MCP?**
 No. Log in once with `smb login` on a terminal; every interface (headless,
-`--tui`, `--mcp`) reads the same token from `~/.smb/token`. `mail_send` uses it too, unless `SMB_MAIL_API_KEY` is set.
+`--tui`, `--mcp`) reads the same logins from `~/.smb/accounts.json`. `mail_send` uses it too, unless `SMB_MAIL_API_KEY` is set.
 
 **Can I run multiple smbCloud MCP servers for different environments?**
 Yes — register two entries with different `args` (e.g. one with `-e dev`, one
 without) under different names, as shown above.
 
 **Does selecting a tenant or project in an agent chat affect my terminal?**
-Yes, and vice versa — `tenant_use`/`project_use` write to the same
-`~/.smb/config.toml` the CLI itself reads, so the two stay in sync.
+No. `account_use`, `tenant_use` and `project_use` change that session only.
 
 **Is the MCP server safe to point an autonomous agent at?**
 Every write tool, including every `*_delete` tool and `deploy`, executes immediately with

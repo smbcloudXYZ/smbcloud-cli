@@ -3,6 +3,7 @@ pub mod analytics;
 pub mod app;
 pub mod app_auth;
 pub mod artifact_deployment;
+pub mod crm;
 pub mod deploy_config;
 pub mod deploy_config_update;
 pub mod deploy_plan;
@@ -22,6 +23,7 @@ pub mod repository;
 pub mod reset_password_response;
 pub mod runner;
 pub mod signup;
+pub mod storage;
 pub mod tenant;
 
 pub mod ar_date_format {

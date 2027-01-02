@@ -5,15 +5,16 @@ use {
     smbcloud_cli::{
         account::{
             login::process_login, logout::process_logout, me::process_me, process_account,
-            switch::process_switch,
+            session::explain_refusal, switch::process_switch,
         },
+        account_context,
         admin_settings::process_admin_settings,
         agent,
         analytics::process_analytics,
-        clear_smb_token,
-        cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
+        cli::{AccountUse, AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
+        crm::process_crm,
         deploy::{
             env_vars::process_env,
             process_deploy::{process_deploy, process_deploy_all, DeployOptions},
@@ -24,53 +25,24 @@ use {
         gresiq::process_gresiq,
         mail::process::process_mail,
         onboarding::process_onboarding,
+        private_file,
         project::{crud_create::process_project_init, process::process_project},
         run::process_run,
+        storage::process_storage,
         tenant::process::process_tenant,
     },
     smbcloud_network::environment::Environment,
-    std::{
-        fs::{create_dir_all, OpenOptions},
-        path::PathBuf,
-        str::FromStr,
-    },
+    std::{fs::create_dir_all, str::FromStr},
     tracing::subscriber::set_global_default,
     tracing_bunyan_formatter::{BunyanFormattingLayer, JsonStorageLayer},
     tracing_subscriber::{filter::LevelFilter, prelude::*, EnvFilter},
 };
 
 fn setup_logging(env: Environment, level: Option<EnvFilter>) -> Result<()> {
-    // Log in the current directory
-    let log_path = match home::home_dir() {
-        Some(path) => {
-            create_dir_all(path.join(env.smb_dir()))?;
-            let log_path = [
-                path.to_str().unwrap(),
-                "/",
-                &env.smb_dir(),
-                "/smbcloud-cli.log",
-            ]
-            .join("");
-            // Create the file if it doesn't exist
-            let _file = OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(&log_path)?;
-
-            PathBuf::from(log_path)
-        }
-        None => {
-            return Err(anyhow!("Could not find home directory."));
-        }
-    };
-
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(log_path)
-        .unwrap();
+    let home = home::home_dir().ok_or_else(|| anyhow!("Could not find home directory."))?;
+    let log_dir = home.join(env.smb_dir());
+    create_dir_all(&log_dir)?;
+    let file = private_file::create(&log_dir.join("smbcloud-cli.log"))?;
 
     let env_filter = if let Some(filter) = level {
         filter
@@ -122,6 +94,15 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    if let Err(e) = choose_account(&cli).await {
+        eprintln!(
+            "{} {}",
+            style("✘".to_string()).for_stderr().red(),
+            style(e).red()
+        );
+        std::process::exit(1);
+    }
+
     if let Some(args) = agent_args {
         match run_agent(cli.environment, args).await {
             Ok(()) => std::process::exit(0),
@@ -160,23 +141,42 @@ async fn main() {
             std::process::exit(0);
         }
         Err(e) => {
-            if e.to_string().contains("Unauthorized access.") {
-                let _ = clear_smb_token(environment);
-                println!(
-                    "\n{} {}",
-                    style("✘".to_string()).for_stderr().red(),
-                    style("Your session has expired. Please login again with `smb login`.").red()
-                );
-            } else {
-                println!(
-                    "\n{} {}",
-                    style("✘".to_string()).for_stderr().red(),
-                    style(e).red()
-                );
-            }
+            let message = match explain_refusal(environment, &e).await {
+                Some(message) => message,
+                None => e.to_string(),
+            };
+            println!(
+                "\n{} {}",
+                style("✘".to_string()).for_stderr().red(),
+                style(message).red()
+            );
             std::process::exit(1);
         }
     }
+}
+
+/// Apply `--account` or `SMB_ACCOUNT`, before anything reads a token.
+async fn choose_account(cli: &Cli) -> Result<()> {
+    let Some(name) = cli.account.as_deref() else {
+        if let Ok(value) = std::env::var(account_context::SESSION_ENV) {
+            let id = value
+                .parse()
+                .map_err(|_| anyhow!("{} is not an account id.", account_context::SESSION_ENV))?;
+            account_context::name_session(id);
+        }
+        return Ok(());
+    };
+    match cli.account_use() {
+        AccountUse::None => return Ok(()),
+        AccountUse::Refused => {
+            return Err(anyhow!(
+                "This command does not take --account. Leave it out, or unset SMB_ACCOUNT."
+            ))
+        }
+        AccountUse::ActsOrDeployToken => account_context::refuse_deploy_token()?,
+        AccountUse::Acts => {}
+    }
+    account_context::name_account(cli.environment, name).await
 }
 
 /// The smbCloud agent: setup, the model list, the ACP server or the terminal UI.
@@ -265,10 +265,12 @@ async fn run(cli: Cli) -> Result<CommandResult> {
         Some(Commands::Admin {
             command: AdminCommands::Settings { command },
         }) => process_admin_settings(cli.environment, command).await,
+        Some(Commands::Crm { command }) => process_crm(cli.environment, command).await,
         Some(Commands::Domains { command }) => process_domains(cli.environment, command).await,
         Some(Commands::Analytics { command }) => process_analytics(cli.environment, command).await,
         Some(Commands::Flags { command }) => process_flags(cli.environment, command).await,
         Some(Commands::Gresiq { command }) => process_gresiq(cli.environment, command).await,
+        Some(Commands::Storage { command }) => process_storage(cli.environment, command).await,
         Some(Commands::Mail { command }) => process_mail(cli.environment, command).await,
         Some(Commands::Auth { command }) => process_cloud_auth(cli.environment, command).await,
         Some(Commands::Onboarding { command }) => {

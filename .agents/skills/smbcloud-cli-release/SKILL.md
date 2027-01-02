@@ -174,7 +174,9 @@ The `release-crate.yml` orchestrator triggers on `push.tags: "v*.*.*"`, so the f
 Pushing the tag starts a release; it does not finish it. A release is done when all of
 these hold:
 
-1. The release workflows the tag triggered are green.
+1. The release workflows the tag triggered are green. One that failed only because
+   GitHub had no runner free is rerun automatically, up to three times; after that,
+   rerun it with `gh run rerun <run-id> --failed`.
 2. The OpenAI plugin is handled, either because there is nothing to upload or because the
    upload issue is complete.
 3. For a minor or major CLI bump, the monorepo release named in step 6 of that flow is
@@ -303,7 +305,7 @@ If the shell cannot find `maturin`, use:
 ### Preflight
 
 1. Confirm the crate version in `crates/cli/Cargo.toml`.
-2. Make sure `.env` exists with `CLI_CLIENT_SECRET=...` because the Rust build reads it at compile time.
+2. `CLI_CLIENT_SECRET` is optional. If it is set, the Rust build compiles it in, so make sure it is the real value.
 3. If publishing from a local machine, use a PyPI API token. Trusted publishing is for CI.
 
 ### Build and upload

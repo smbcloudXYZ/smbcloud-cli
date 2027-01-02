@@ -241,7 +241,7 @@ async fn rotate_key(env: Environment, token: &str, id: &str, kind: KeyKind) -> R
 }
 
 /// Rotating kills the old key, so check the output path before asking.
-fn refuse_existing(path: &Path) -> Result<()> {
+pub(crate) fn refuse_existing(path: &Path) -> Result<()> {
     if path.exists() {
         return Err(anyhow!(
             "{} already exists. Pick a new file, so a key is never overwritten or mixed with other content.",

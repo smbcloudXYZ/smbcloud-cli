@@ -1,6 +1,6 @@
 [package]
 name = "smbcloud-auth"
-version = "1.11.0"
+version = "1.12.0"
 edition = "2024"
 authors = ["Seto Elkahfi <seto@smbcloud.xyz>"]
 description = "smbCloud Auth for Rust: signup, login, logout, OAuth and account management against the smbCloud Auth service."
@@ -13,7 +13,6 @@ categories = ["authentication", "api-bindings", "web-programming"]
 readme = "README.md"
 
 [dependencies]
-log = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls-tls-native-roots"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

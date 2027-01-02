@@ -35,6 +35,11 @@ and write the file at the start of the job:
     chmod 600 ~/.smb/token
 ```
 
+If a machine is logged in to several accounts, set `SMB_ACCOUNT` to the email or
+id of the one the job should use. Without it, `smb deploy` uses the account this
+computer remembers for the project, else the active one, and stops if that one
+cannot open the project. See [Multiple accounts](accounts.md).
+
 ## Static sites: HTTPS, no SSH key
 
 Apps the server publishes as artifacts (`publish_target = artifact`; plain

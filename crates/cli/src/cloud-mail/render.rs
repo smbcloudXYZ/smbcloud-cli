@@ -1,7 +1,7 @@
 use console::style;
 use smbcloud_email_sdk::EmailMessage;
 use smbcloud_model::mail::{
-    MailApp, MailInbox, MailInboxSendReceipt, MailMessage, MailTestEmailDelivery,
+    MailApp, MailInbox, MailInboxSendReceipt, MailMessage, MailStatus, MailTestEmailDelivery,
 };
 use std::collections::HashMap;
 
@@ -119,6 +119,41 @@ pub(crate) fn print_mail_inbox_detail(mail_inbox: &MailInbox) {
     print_string_map("Lambda config", &mail_inbox.lambda_config);
 }
 
+/// What still has to happen before a new inbox can be used. Creating one does
+/// not say that it is inactive, or that a password link was emailed.
+pub(crate) fn mail_inbox_next_steps(mail_inbox: &MailInbox) -> Vec<String> {
+    let address = &mail_inbox.full_address;
+    let mut steps = Vec::new();
+    match &mail_inbox.account {
+        Some(account) if account.password_link_pending => steps.push(format!(
+            "{address} has no password yet. The link to set one is emailed to whoever added \
+             the mailbox, not to {address}. It works for 6 hours, so check spam if you do not \
+             see it."
+        )),
+        Some(account) if account.exists => steps.push(format!(
+            "{address} already has a smbCloud MailX account and signs in with its current password."
+        )),
+        _ => {}
+    }
+    let url = format!(
+        "https://console.smbcloud.xyz/projects/{}/mail/{}/inboxes/{}",
+        mail_inbox.project_id, mail_inbox.mail_app_id, mail_inbox.id
+    );
+    steps.push(if mail_inbox.status == MailStatus::PendingDns {
+        format!("The inbox is not active yet. Activate it in the console: {url}")
+    } else {
+        format!("Manage the inbox in the console: {url}")
+    });
+    steps
+}
+
+pub(crate) fn print_next_steps(steps: &[String]) {
+    print_heading("Next");
+    for step in steps {
+        println!("{step}");
+    }
+}
+
 pub(crate) fn print_mail_test_delivery(delivery: &MailTestEmailDelivery) {
     print_heading("Mail test delivery");
     print_field("Message ID", &delivery.message_id);
@@ -209,4 +244,65 @@ pub(crate) fn print_mail_message_detail(message: &MailMessage) {
     print_optional_field("Text body", message.text_body.as_deref());
     print_optional_field("HTML body", message.html_body.as_deref());
     print_string_map("Headers", &message.headers_json);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smbcloud_model::mail::MailInboxAccount;
+
+    fn inbox(status: MailStatus, account: Option<MailInboxAccount>) -> MailInbox {
+        MailInbox {
+            id: "inbox".into(),
+            local_part: "hello".into(),
+            full_address: "hello@example.com".into(),
+            inbox_email: "hello@example.com".into(),
+            sender_email: "hello@example.com".into(),
+            forward_to_email: String::new(),
+            mail_app_id: "app".into(),
+            project_id: 1,
+            tenant_id: 1,
+            last_test_email_sent_at: None,
+            created_at: Default::default(),
+            updated_at: Default::default(),
+            status,
+            email_key_prefix: String::new(),
+            lambda_config: HashMap::new(),
+            account,
+        }
+    }
+
+    fn account(password_link_pending: bool) -> Option<MailInboxAccount> {
+        Some(MailInboxAccount {
+            exists: true,
+            linked: true,
+            password_link_pending,
+            recovery_email_verified: false,
+            recovery_email: None,
+        })
+    }
+
+    #[test]
+    fn a_new_inbox_says_how_to_get_a_password_and_activate_it() {
+        let steps = mail_inbox_next_steps(&inbox(MailStatus::PendingDns, account(true)));
+
+        assert!(steps[0].contains("emailed to whoever added the mailbox"));
+        assert!(steps[1].contains("Activate it"));
+        assert!(steps[1].ends_with("/projects/1/mail/app/inboxes/inbox"));
+    }
+
+    #[test]
+    fn an_existing_account_is_not_told_about_a_link() {
+        let steps = mail_inbox_next_steps(&inbox(MailStatus::Active, account(false)));
+
+        assert!(steps[0].contains("current password"));
+        assert!(steps[1].starts_with("Manage the inbox"));
+    }
+
+    #[test]
+    fn an_answer_without_the_account_still_says_to_activate() {
+        let steps = mail_inbox_next_steps(&inbox(MailStatus::PendingDns, None));
+
+        assert_eq!(steps.len(), 1);
+    }
 }

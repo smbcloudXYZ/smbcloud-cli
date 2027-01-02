@@ -22,11 +22,10 @@ See [npm](./cli-install-npm.md).
 ## Cargo
 
 ```sh
-export CLI_CLIENT_SECRET=<secret>
 cargo install smbcloud-cli
 ```
 
-Cargo builds from source and needs `CLI_CLIENT_SECRET` at compile time. See [Native (Cargo)](./cli-install.md). The other channels ship pre-built binaries and need no secret.
+Cargo builds from source. See [Native (Cargo)](./cli-install.md). The other channels ship pre-built binaries.
 
 ## .NET tool
 

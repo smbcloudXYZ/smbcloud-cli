@@ -22,6 +22,12 @@ pub enum Commands {
         visible_alias = "status"
     )]
     List {},
+    #[clap(about = "List which account `smb deploy` remembers for each project.")]
+    Projects {
+        /// Forget the account remembered for this project id.
+        #[arg(long, value_name = "PROJECT_ID")]
+        forget: Option<i32>,
+    },
     #[clap(about = "Start the password reset flow.")]
     Forgot {},
 }

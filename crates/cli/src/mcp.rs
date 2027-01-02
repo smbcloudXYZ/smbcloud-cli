@@ -10,35 +10,45 @@
 //! is the JSON-RPC channel and must stay free of console output. Logging still
 //! goes to the on-disk log file (set up by `main`), never to stdout.
 //!
-//! Tools that select a tenant/project (`tenant_use`, `project_use`) persist
-//! that choice to the same `~/.smb[-dev]/config.toml` the CLI itself reads
-//! (see `crate::session_config`) — an MCP session and a terminal session
-//! share state.
+//! The account, tenant and project are the session's own (see
+//! `crate::mcp_session`): they start from what the CLI has saved, and
+//! `account_use`, `tenant_use` and `project_use` change this process only.
 
+use crate::mail::render::mail_inbox_next_steps;
 use {
+    crate::tenant::tenant_client::TransferAction,
     crate::{
-        account::lib::is_logged_in,
+        account::{lib::is_logged_in, migrate::migrate_legacy},
+        account_context,
+        accounts::Accounts,
         cli::McpScope,
         client,
         cloud_auth::sending::{
             change_sending, login_from_environment, publish_to_namecheap, sending_status,
             SendingAction,
         },
-        deploy::env_vars::{check_name, Import},
+        deploy::{
+            env_vars::{check_name, Import},
+            process_deploy_artifact::env_token,
+        },
         mail::{
             current_project::{resolve_optional_project_id, resolve_required_project_id},
             send::{send_mail, OutboundEmail},
         },
+        mcp_session::McpSession,
         project::crud_create::{create_workspace, write_smb_config, AppInput, RepoInput},
         token::get_smb_token::get_smb_token,
     },
     anyhow::{anyhow, Result},
     rmcp::{
-        handler::server::{wrapper::Parameters, ServerHandler},
+        handler::server::{
+            router::tool::ToolRouter, tool::ToolCallContext, wrapper::Parameters, ServerHandler,
+        },
         model::{
-            CallToolResult, ContentBlock, Implementation, ListResourcesResult, MetaObject,
-            PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
-            ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerConfig,
+            CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+            ListResourcesResult, MetaObject, PaginatedRequestParams, ReadResourceRequestParams,
+            ReadResourceResponse, ReadResourceResult, Resource, ResourceContents,
+            ServerCapabilities, ServerConfig,
         },
         service::RequestContext,
         tool, tool_handler, tool_router, ErrorData, RoleServer, ServiceExt,
@@ -55,7 +65,7 @@ use {
     },
     smbcloud_model::{
         app::{AppCreate, AppType, DeployRepoCreate, RepoKind},
-        app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate},
+        app_auth::{AuthApp, AuthAppCreate, AuthAppUpdate, BrandingUpdate},
         deploy_config::DeployConfig,
         deploy_config_update::DeployConfigUpdate,
         mail::{
@@ -96,18 +106,35 @@ use {
     },
 };
 
+/// Who a command run for a tool call acts as.
+#[derive(Clone, Copy)]
+enum ChildAccount {
+    /// Picked for this session, so the command uses it and no other.
+    Chosen(i32),
+    /// The session's account, which one remembered for the project overrides.
+    Session(i32),
+    /// Nothing to pass on: no stored account, or a deploy token.
+    AsIs,
+}
+
 /// The smbCloud MCP server. Holds the environment selected on the command line
 /// so every tool talks to the same API host and on-disk state dir.
 pub struct SmbMcpServer {
     environment: Environment,
+    session: McpSession,
 }
 
+#[path = "mcp_mail_marketing.rs"]
+mod mcp_mail_marketing;
 #[path = "mcp_xcrs.rs"]
 mod mcp_xcrs;
 
 impl SmbMcpServer {
     pub fn new(environment: Environment) -> Self {
-        Self { environment }
+        Self {
+            environment,
+            session: McpSession::new(account_context::named()),
+        }
     }
 
     /// Resolve the stored auth token, mapping "not logged in" and read failures
@@ -122,6 +149,38 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&status)
+    }
+
+    async fn act_on_transfer(
+        &self,
+        tenant_id: String,
+        action: TransferAction,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let transfer = crate::tenant::tenant_client::act_on_transfer(
+            self.environment,
+            client(),
+            token,
+            tenant_id,
+            action,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&transfer)
+    }
+
+    fn accounts(&self) -> Result<Accounts, ErrorData> {
+        Accounts::dir(self.environment)
+            .and_then(|dir| Accounts::load(&dir))
+            .map_err(to_error_data)
+    }
+
+    fn child_account(&self) -> ChildAccount {
+        match account_context::named() {
+            Some(id) if self.session.chosen() => ChildAccount::Chosen(id),
+            Some(id) => ChildAccount::Session(id),
+            None => ChildAccount::AsIs,
+        }
     }
 
     fn access_token(&self) -> Result<String, ErrorData> {
@@ -193,7 +252,7 @@ const VIEWS: [(&str, &str, &str, &str); 3] = [
     (
         AUTH_APP_VIEW_URI,
         "auth-app",
-        "Setup card for an Auth app: client ID, secret, and provider checklist.",
+        "Setup card for an Auth app: client ID and provider checklist.",
         include_str!("mcp_apps/auth_app.html"),
     ),
 ];
@@ -278,6 +337,12 @@ fn mail_message_result(message: &MailMessage) -> Result<CallToolResult, ErrorDat
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct AccountUseArgs {
+    /// Email or id of a logged-in account, as `account_list` shows it.
+    account: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct ProjectShowArgs {
     /// The project ID to show.
     id: String,
@@ -345,6 +410,20 @@ struct GresiqAppCreateArgs {
     project_id: Option<String>,
     /// Display name. Defaults to `<project>-GresIQ`.
     name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct StorageAppArgs {
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct StorageBucketArgs {
+    /// The bucket name: 3 to 63 lowercase letters, digits and hyphens.
+    name: String,
+    /// Project ID. Defaults to the project selected with `project_use`.
+    project_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -550,6 +629,50 @@ struct FlagsDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct CrmIdArgs {
+    /// The CRM's id, from `crm_list`.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmCreateArgs {
+    /// Project ID, from `crm_projects`.
+    project_id: i64,
+    /// Name of the CRM.
+    name: String,
+    /// True only when the person says their team may contact its own users.
+    confirm_contact: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmRenameArgs {
+    /// The CRM's id.
+    id: String,
+    /// The new name.
+    name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmDeleteArgs {
+    /// The CRM's id.
+    id: String,
+    /// The CRM's name, to confirm.
+    name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CrmSettingSetArgs {
+    /// The CRM's id.
+    id: String,
+    /// The setting name, from `crm_settings_list`.
+    key: String,
+    /// The new value. An empty string clears it.
+    value: String,
+    /// Required for a setting marked `danger`, after the person agreed.
+    confirm: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct AnalyticsSitesListArgs {
     /// Project ID. Defaults to the project selected with `project_use`.
     project_id: Option<String>,
@@ -665,6 +788,49 @@ struct TenantDeleteArgs {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMembersArgs {
+    /// The tenant ID whose members to list.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMemberArgs {
+    /// The tenant ID.
+    id: String,
+    /// The member's user ID, from `tenant_member_list`.
+    user: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantMemberRoleArgs {
+    /// The tenant ID.
+    id: String,
+    /// The member's user ID, from `tenant_member_list`.
+    user: String,
+    /// The new role: `owner`, `admin` or `member`.
+    role: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferListArgs {}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferArgs {
+    /// The tenant ID whose open transfer to act on.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct TenantTransferStartArgs {
+    /// The tenant ID to hand over.
+    id: String,
+    /// The new owner's email address.
+    email: String,
+    /// What the current owner is afterwards: `member` (the default) or `removed`.
+    old_owner: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 struct TenantDeployPlanArgs {
     /// The tenant ID whose Deploy plan to read.
     id: String,
@@ -756,6 +922,12 @@ struct MailAppUpdateArgs {
     domain: Option<String>,
     #[serde(default)]
     aws_region: Option<String>,
+    /// Who sends the marketing mail, printed at its foot.
+    #[serde(default)]
+    sender_legal_name: Option<String>,
+    /// Their postal address, printed at the foot too.
+    #[serde(default)]
+    sender_postal_address: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -900,6 +1072,46 @@ struct AuthAppUpdateArgs {
     name: Option<String>,
     #[serde(default)]
     support_email: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthBrandingShowArgs {
+    /// The Auth app ID.
+    id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthBrandingSetArgs {
+    /// The Auth app ID.
+    id: String,
+    /// An OAuth client ID (auc_…) to change that client's own branding instead
+    /// of the Auth app's. See auth_clients_list.
+    #[serde(default)]
+    client: Option<String>,
+    /// Name shown on the sign-in pages. An empty string goes back to the default.
+    #[serde(default)]
+    name: Option<String>,
+    /// An https:// image URL. An empty string removes the logo.
+    #[serde(default)]
+    logo_url: Option<String>,
+    /// #rgb or #rrggbb. An empty string goes back to the default.
+    #[serde(default)]
+    accent_color: Option<String>,
+}
+
+fn branding_value(auth_app: &AuthApp) -> serde_json::Value {
+    serde_json::json!({
+        "id": auth_app.id,
+        "brand_display_name": auth_app.brand_display_name,
+        "brand_logo_url": auth_app.brand_logo_url,
+        "brand_accent_color": auth_app.brand_accent_color,
+    })
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AuthClientsListArgs {
+    /// The Auth app ID.
+    id: String,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -1341,14 +1553,29 @@ fn check_init_shape(args: &ProjectInitArgs) -> Result<(), ErrorData> {
 /// MCP JSON-RPC channel, so they can't run in-process. A child keeps both
 /// isolated and reuses every deploy path unchanged; `--ci` makes any prompt
 /// fail fast instead of blocking.
+///
+/// `account` is passed on, or the child would act as the active account.
 async fn run_cli_subcommand(
     environment: Environment,
+    account: ChildAccount,
     cwd: &Path,
     args: &[&str],
 ) -> Result<CallToolResult, ErrorData> {
     let executable = std::env::current_exe().map_err(to_error_data)?;
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    command
         .args(["-e", environment.to_str(), "--ci"])
+        .env_remove(account_context::SESSION_ENV);
+    match account {
+        ChildAccount::Chosen(id) => {
+            command.arg(format!("--account={id}"));
+        }
+        ChildAccount::Session(id) => {
+            command.env(account_context::SESSION_ENV, id.to_string());
+        }
+        ChildAccount::AsIs => {}
+    }
+    let mut child = command
         .args(args)
         .current_dir(cwd)
         .stdin(Stdio::null())
@@ -1385,7 +1612,14 @@ async fn run_cli_subcommand(
     Ok(result)
 }
 
-#[tool_router(router = cloud_tool_router, vis = "pub(crate)")]
+impl SmbMcpServer {
+    /// Every cloud tool: the ones below plus those kept in their own files.
+    pub(crate) fn cloud_tool_router() -> ToolRouter<Self> {
+        Self::core_tool_router() + Self::mail_marketing_tool_router()
+    }
+}
+
+#[tool_router(router = core_tool_router)]
 impl SmbMcpServer {
     #[tool(
         description = "Get the authenticated smbCloud user's account info. \
@@ -1398,6 +1632,41 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&user)
+    }
+
+    #[tool(
+        description = "List the smbCloud accounts logged in on this computer: id, email, and \
+                       which one this session acts as. A locked session shows only its own.",
+        annotations(title = "List Accounts", read_only_hint = true)
+    )]
+    async fn account_list(&self) -> Result<CallToolResult, ErrorData> {
+        json_result(&self.session.list(&self.accounts()?))
+    }
+
+    #[tool(
+        description = "Act as another logged-in account for the rest of this session. Every \
+                       later tool call uses its token, tenant and project. The terminal and \
+                       other sessions keep theirs. Use it only when the user asked for that \
+                       account. Returns the account now in use as JSON.",
+        annotations(
+            title = "Use Account",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn account_use(
+        &self,
+        Parameters(args): Parameters<AccountUseArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let refused = |error: anyhow::Error| invalid_request(error.to_string());
+        // Before the lookup, which contacts the API for an unknown email.
+        self.session.check_unlocked().map_err(refused)?;
+        let id = account_context::resolve(self.environment, &args.account)
+            .await
+            .map_err(refused)?;
+        self.session.use_account(id).map_err(refused)?;
+        let list = self.session.list(&self.accounts()?);
+        json_result(&list.accounts.iter().find(|account| account.in_use))
     }
 
     // ── Onboarding ───────────────────────────────────────────────────────
@@ -1480,8 +1749,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Select a project for this session, persisted to the same config \
-                       CLI sessions read. Mail/Auth tools that take an optional project_id \
+        description = "Select a project for this session only; the terminal keeps its own. \
+                       Mail/Auth tools that take an optional project_id \
                        default to this project when omitted. Optionally selects one of its \
                        frontend apps too. Returns the selected project as JSON.",
         annotations(
@@ -1658,6 +1927,86 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         json_result(&apps)
+    }
+
+    #[tool(
+        description = "Show a project's smbCloud Storage app: its buckets and what they hold, and the last four characters of its server key. Returns JSON.",
+        annotations(title = "Show Storage App", read_only_hint = true)
+    )]
+    async fn storage_app_show(
+        &self,
+        Parameters(args): Parameters<StorageAppArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let app = crate::storage::get_app(self.environment, &token, &project)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&app)
+    }
+
+    #[tool(
+        description = "Create a project's smbCloud Storage app. A project has at most one; asking again returns it. Issue its server key with `smb storage rotate-key` in a terminal. Returns JSON.",
+        annotations(
+            title = "Create Storage App",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn storage_app_create(
+        &self,
+        Parameters(args): Parameters<StorageAppArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        let app = crate::storage::create_app(self.environment, &token, &project)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&app)
+    }
+
+    #[tool(
+        description = "Create a bucket in a project's smbCloud Storage app.",
+        annotations(
+            title = "Create Storage Bucket",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn storage_bucket_create(
+        &self,
+        Parameters(args): Parameters<StorageBucketArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        crate::storage::create_bucket(self.environment, &token, &project, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "created": args.name }))
+    }
+
+    #[tool(
+        description = "Delete an empty bucket from a project's smbCloud Storage app.",
+        annotations(
+            title = "Delete Storage Bucket",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn storage_bucket_delete(
+        &self,
+        Parameters(args): Parameters<StorageBucketArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let project =
+            crate::flags::project_id(self.environment, args.project_id).map_err(to_error_data)?;
+        crate::storage::delete_bucket(self.environment, &token, &project, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&serde_json::json!({ "deleted": args.name }))
     }
 
     #[tool(
@@ -1905,6 +2254,162 @@ impl SmbMcpServer {
             .await
             .map_err(to_error_data)?;
         text_result("Flag deleted.")
+    }
+
+    // ── CRM ──────────────────────────────────────────────────────────────
+
+    #[tool(
+        description = "List the smbCloud CRMs of the signed-in person's teams, as JSON.",
+        annotations(title = "List CRMs", read_only_hint = true)
+    )]
+    async fn crm_list(&self) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crms = crate::crm::list_crms(self.environment, &token)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crms)
+    }
+
+    #[tool(
+        description = "Show one smbCloud CRM as JSON.",
+        annotations(title = "Show CRM", read_only_hint = true)
+    )]
+    async fn crm_show(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crm = crate::crm::show_crm(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "List the projects you manage and what stops each from having a CRM, as JSON.",
+        annotations(title = "List CRM Projects", read_only_hint = true)
+    )]
+    async fn crm_projects(&self) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let projects = crate::crm::list_projects(self.environment, &token)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&projects)
+    }
+
+    #[tool(
+        description = "Create a CRM for a project, fed by the users of its Auth app. Ask the \
+                       person to confirm their team may contact those users before setting \
+                       `confirm_contact`. A CRM is a paid product.",
+        annotations(title = "Create CRM", read_only_hint = false, destructive_hint = false)
+    )]
+    async fn crm_create(
+        &self,
+        Parameters(args): Parameters<CrmCreateArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let input = smbcloud_model::crm::CrmCreate {
+            project_id: args.project_id,
+            name: args.name,
+            confirm_contact: args.confirm_contact,
+        };
+        let crm = crate::crm::create_crm(self.environment, &token, &input)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "Rename a CRM.",
+        annotations(title = "Rename CRM", read_only_hint = false, destructive_hint = false)
+    )]
+    async fn crm_rename(
+        &self,
+        Parameters(args): Parameters<CrmRenameArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let crm = crate::crm::rename_crm(self.environment, &token, &args.id, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&crm)
+    }
+
+    #[tool(
+        description = "Delete a CRM with its leads, drafts and history. `name` must be the \
+                       CRM's name. This cannot be undone.",
+        annotations(title = "Delete CRM", read_only_hint = false, destructive_hint = true)
+    )]
+    async fn crm_delete(
+        &self,
+        Parameters(args): Parameters<CrmDeleteArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::crm::delete_crm(self.environment, &token, &args.id, &args.name)
+            .await
+            .map_err(to_error_data)?;
+        text_result("CRM deleted.")
+    }
+
+    #[tool(
+        description = "List a CRM's settings as JSON: sender, limits and switches.",
+        annotations(title = "List CRM Settings", read_only_hint = true)
+    )]
+    async fn crm_settings_list(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let settings = crate::crm::list_settings(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&settings)
+    }
+
+    #[tool(
+        description = "Change one CRM setting. A setting marked `danger`, such as turning on \
+                       sending, also needs `confirm: true` and the person's agreement.",
+        annotations(
+            title = "Change CRM Setting",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn crm_setting_set(
+        &self,
+        Parameters(args): Parameters<CrmSettingSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let setting = crate::crm::set_setting(
+            self.environment,
+            &token,
+            &args.id,
+            &args.key,
+            &args.value,
+            args.confirm.unwrap_or(false),
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&setting)
+    }
+
+    #[tool(
+        description = "Bring a CRM's leads up to date. Returns how many were added, verified, \
+                       closed and reopened. It does not return lead details or send anything.",
+        annotations(
+            title = "Sync CRM Leads",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn crm_leads_sync(
+        &self,
+        Parameters(args): Parameters<CrmIdArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let result = crate::crm::sync_leads(self.environment, &token, &args.id)
+            .await
+            .map_err(to_error_data)?;
+        json_result(&result)
     }
 
     // ── Platform settings (admin) ────────────────────────────────────────
@@ -2690,6 +3195,226 @@ impl SmbMcpServer {
     }
 
     #[tool(
+        description = "List who is in a tenant, as a JSON array of user ID, email, role \
+                       (0 owner, 1 admin, 2 member) and whether it is the signed-in user.",
+        annotations(title = "List Tenant Members", read_only_hint = true)
+    )]
+    async fn tenant_member_list(
+        &self,
+        Parameters(args): Parameters<TenantMembersArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let members =
+            crate::tenant::tenant_client::get_members(self.environment, client(), token, args.id)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&members)
+    }
+
+    #[tool(
+        description = "Change a member's role in a tenant. Only an owner can change or make \
+                       an owner, and a tenant always keeps one. An owner controls billing and \
+                       can delete the tenant, so confirm with the person before making one.",
+        annotations(
+            title = "Change Tenant Member Role",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_member_set_role(
+        &self,
+        Parameters(args): Parameters<TenantMemberRoleArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let role = args
+            .role
+            .parse()
+            .map_err(|message: String| ErrorData::invalid_params(message, None))?;
+        let member = crate::tenant::tenant_client::set_member_role(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+            role,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&member)
+    }
+
+    #[tool(
+        description = "Show what removing a member would change: projects that move to another \
+                       owner, tokens they created that keep working, and mailboxes that stay \
+                       theirs. Changes nothing. Call it before `tenant_member_remove`.",
+        annotations(title = "Preview Member Removal", read_only_hint = true)
+    )]
+    async fn tenant_member_removal(
+        &self,
+        Parameters(args): Parameters<TenantMemberArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let removal = crate::tenant::tenant_client::get_member_removal(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&removal)
+    }
+
+    #[tool(
+        description = "Remove a member from a tenant, or leave it when the user ID is your \
+                       own. Their access to the tenant's projects and apps ends, and their \
+                       projects move to another owner.",
+        annotations(
+            title = "Remove Tenant Member",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_member_remove(
+        &self,
+        Parameters(args): Parameters<TenantMemberArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        crate::tenant::tenant_client::remove_member(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.user,
+        )
+        .await
+        .map_err(to_error_data)?;
+        text_result("Member removed.")
+    }
+
+    #[tool(
+        description = "List the tenants offered to the signed-in user for transfer. Status is \
+                       0 pending or 1 accepted.",
+        annotations(title = "List Tenant Transfer Offers", read_only_hint = true)
+    )]
+    async fn tenant_transfer_list(
+        &self,
+        Parameters(_args): Parameters<TenantTransferListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let offers =
+            crate::tenant::tenant_client::get_transfer_offers(self.environment, client(), token)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&offers)
+    }
+
+    #[tool(
+        description = "Show a tenant's open transfer: who it is from and to, its status (0 \
+                       pending, 1 accepted) and what the current owner is afterwards (0 \
+                       member, 1 removed).",
+        annotations(title = "Show Tenant Transfer", read_only_hint = true)
+    )]
+    async fn tenant_transfer_show(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let transfer =
+            crate::tenant::tenant_client::get_transfer(self.environment, client(), token, args.id)
+                .await
+                .map_err(to_error_data)?;
+        json_result(&transfer)
+    }
+
+    #[tool(
+        description = "Offer an organization tenant, its billing included, to someone by \
+                       email. Only an owner can. It sends them an email, and once they \
+                       complete it the signed-in user stops being an owner, so confirm the \
+                       address with the person first.",
+        annotations(
+            title = "Start Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_start(
+        &self,
+        Parameters(args): Parameters<TenantTransferStartArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let old_owner_after = match args.old_owner {
+            Some(name) => name
+                .parse()
+                .map_err(|message: String| ErrorData::invalid_params(message, None))?,
+            None => Default::default(),
+        };
+        let transfer = crate::tenant::tenant_client::start_transfer(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            args.email,
+            old_owner_after,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&transfer)
+    }
+
+    #[tool(
+        description = "Accept a tenant offered to the signed-in user. They join as an owner \
+                       next to the current one until the transfer is completed.",
+        annotations(
+            title = "Accept Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = false
+        )
+    )]
+    async fn tenant_transfer_accept(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Accept).await
+    }
+
+    #[tool(
+        description = "Complete an accepted transfer as the new owner. Billing moves to their \
+                       payment method, the old cards are removed and the current owner steps \
+                       down. This cannot be undone, so confirm with the person first. If the \
+                       tenant is billed they add a payment method in the web console before.",
+        annotations(
+            title = "Complete Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_complete(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Complete)
+            .await
+    }
+
+    #[tool(
+        description = "Call off or decline a tenant's open transfer. A recipient who had \
+                       accepted goes back to their earlier role, or leaves the tenant.",
+        annotations(
+            title = "Cancel Tenant Transfer",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn tenant_transfer_cancel(
+        &self,
+        Parameters(args): Parameters<TenantTransferArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.act_on_transfer(args.id, TransferAction::Cancel).await
+    }
+
+    #[tool(
         description = "Delete an organization tenant by ID. This is destructive and \
                        irreversible — it cascades to every project, Auth app, and Mail \
                        app the tenant owns. The personal tenant can't be deleted.",
@@ -2711,8 +3436,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Select a tenant for this session, persisted to the same config CLI \
-                       sessions read. `project_create` targets this tenant instead of the \
+        description = "Select a tenant for this session only; the terminal keeps its own. \
+                       `project_create` targets this tenant instead of the \
                        personal one while it's selected. Clears the selected project if it \
                        belongs to a different tenant. Returns the selected tenant as JSON.",
         annotations(
@@ -2803,7 +3528,8 @@ impl SmbMcpServer {
     }
 
     #[tool(
-        description = "Update a Mail app's name, domain, and/or AWS region by ID. Returns the updated Mail app as JSON.",
+        description = "Update a Mail app's name, domain, AWS region and/or the sender details \
+                       printed on marketing mail. Returns the updated Mail app as JSON.",
         annotations(
             title = "Update Mail App",
             read_only_hint = false,
@@ -2819,10 +3545,13 @@ impl SmbMcpServer {
             name: args.name,
             domain: args.domain,
             aws_region: args.aws_region,
+            sender_legal_name: args.sender_legal_name,
+            sender_postal_address: args.sender_postal_address,
         };
         if update.is_empty() {
             return Err(invalid_request(
-                "Specify at least one of name, domain, or aws_region.",
+                "Specify at least one of name, domain, aws_region, sender_legal_name, or \
+                 sender_postal_address.",
             ));
         }
         let mail_app = update_mail_app(self.environment, client(), token, args.id, update)
@@ -2854,7 +3583,7 @@ impl SmbMcpServer {
     // ── Mail inboxes ─────────────────────────────────────────────────────
 
     #[tool(
-        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON.",
+        description = "Create a mail inbox route under a Mail app. Returns the created inbox route as JSON, then what still has to happen before the mailbox can be used: a new inbox is not active yet, and a password link may have been emailed to the signed-in account. Tell the user both.",
         annotations(
             title = "Create Mail Inbox",
             read_only_hint = false,
@@ -2879,7 +3608,10 @@ impl SmbMcpServer {
         )
         .await
         .map_err(to_error_data)?;
-        json_result(&inbox)
+        Ok(CallToolResult::success(vec![
+            ContentBlock::json(&inbox)?,
+            ContentBlock::text(mail_inbox_next_steps(&inbox).join("\n")),
+        ]))
     }
 
     #[tool(
@@ -3166,6 +3898,111 @@ impl SmbMcpServer {
         .await
         .map_err(to_error_data)?;
         json_result(&auth_app)
+    }
+
+    #[tool(
+        description = "Show how an Auth app's sign-in pages and emails look: name, logo URL and \
+                       accent colour. Null means the default. Each entry in `clients` is an \
+                       OAuth client; its non-null brand fields replace the app's on that \
+                       client's pages.",
+        annotations(title = "Show Auth Branding", read_only_hint = true)
+    )]
+    async fn auth_branding_show(
+        &self,
+        Parameters(args): Parameters<AuthBrandingShowArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let auth_app = crate::cloud_auth::auth_app::get_auth_app(
+            self.environment,
+            client(),
+            token.clone(),
+            args.id.clone(),
+        )
+        .await
+        .map_err(to_error_data)?;
+        let clients = crate::cloud_auth::auth_app::get_auth_clients(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        let mut branding = branding_value(&auth_app);
+        branding["clients"] = serde_json::json!(clients);
+        json_result(&branding)
+    }
+
+    #[tool(
+        description = "List an Auth app's OAuth clients: client ID, name, redirect URIs and \
+                       their own branding. These are public clients with no secret.",
+        annotations(title = "List Auth Clients", read_only_hint = true)
+    )]
+    async fn auth_clients_list(
+        &self,
+        Parameters(args): Parameters<AuthClientsListArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let token = self.access_token()?;
+        let clients = crate::cloud_auth::auth_app::get_auth_clients(
+            self.environment,
+            client(),
+            token,
+            args.id,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&clients)
+    }
+
+    #[tool(
+        description = "Change an Auth app's name, logo URL or accent colour on its sign-in pages \
+                       and emails, or one OAuth client's with `client`. Only the fields passed \
+                       change. Live as soon as it returns.",
+        annotations(
+            title = "Set Auth Branding",
+            read_only_hint = false,
+            destructive_hint = true
+        )
+    )]
+    async fn auth_branding_set(
+        &self,
+        Parameters(args): Parameters<AuthBrandingSetArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let update = BrandingUpdate {
+            brand_display_name: args.name,
+            brand_logo_url: args.logo_url,
+            brand_accent_color: args.accent_color,
+        };
+        if update.is_empty() {
+            return Err(invalid_request(
+                "Specify at least one of name, logo_url or accent_color.",
+            ));
+        }
+        update.validate().map_err(invalid_request)?;
+        let token = self.access_token()?;
+        if let Some(client_id) = args.client {
+            let updated = crate::cloud_auth::auth_app::update_auth_client_branding(
+                self.environment,
+                client(),
+                token,
+                args.id,
+                &client_id,
+                update,
+            )
+            .await
+            .map_err(to_error_data)?;
+            return json_result(&updated);
+        }
+        let auth_app = crate::cloud_auth::auth_app::update_auth_app_branding(
+            self.environment,
+            client(),
+            token,
+            args.id,
+            update,
+        )
+        .await
+        .map_err(to_error_data)?;
+        json_result(&branding_value(&auth_app))
     }
 
     #[tool(
@@ -3778,7 +4615,13 @@ impl SmbMcpServer {
         if args.prebuilt {
             command.push("--prebuilt");
         }
-        run_cli_subcommand(self.environment, &directory, &command).await
+        // A server started with a deploy token deploys with it, unless an account
+        // was picked. Then the child reports that the two contradict each other.
+        let account = match env_token() {
+            Some(_) if !self.session.chosen() => ChildAccount::AsIs,
+            _ => self.child_account(),
+        };
+        run_cli_subcommand(self.environment, account, &directory, &command).await
     }
 
     #[tool(
@@ -3799,12 +4642,27 @@ impl SmbMcpServer {
         self.access_token()?;
         let directory = require_directory(&args.cwd)?;
         require_smb_config(&directory)?;
-        run_cli_subcommand(self.environment, &directory, &["migrate"]).await
+        let account = self.child_account();
+        run_cli_subcommand(self.environment, account, &directory, &["migrate"]).await
     }
 }
 
 #[tool_handler(router = Self::cloud_tool_router())]
 impl ServerHandler for SmbMcpServer {
+    /// Every tool runs as the session's account, so none has to pass it on.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let scope = self
+            .session
+            .scope(self.environment)
+            .map_err(to_error_data)?;
+        let call = ToolCallContext::new(self, request, context);
+        account_context::act_in(scope, Self::cloud_tool_router().call(call)).await
+    }
+
     fn get_info(&self) -> ServerConfig {
         // `Implementation` is `#[non_exhaustive]`, so start from the build-env
         // default and override the identity fields to report `smb`, not `rmcp`.
@@ -3822,8 +4680,9 @@ impl ServerHandler for SmbMcpServer {
         .with_instructions(
             "smbCloud CLI exposed as MCP tools. Authentication uses the token stored by \
                  `smb login`; tools run non-interactively. `tenant_use` / `project_use` select \
-                 the tenant/project context other tools default to, shared with the CLI's own \
-                 `smb tenant use` / `smb project use`. `project_init`, `deploy` and `migrate` act on a local \
+                 the tenant/project other tools default to, for this session only. Several \
+                 accounts can be logged in: `account_list` shows them, and `account_use` changes \
+                 the one this session acts as, only when the user asks. `project_init`, `deploy` and `migrate` act on a local \
                  directory given as an absolute `cwd`. Use `smb --mcp --scope automation` \
                  instead for mobile and TV app automation tools. `deployments` renders an \
                  interactive dashboard on MCP Apps hosts. When someone is new or asks \
@@ -3878,7 +4737,16 @@ pub async fn serve(environment: Environment, scope: McpScope) -> Result<()> {
         return mcp_xcrs::serve().await;
     }
 
-    let running = SmbMcpServer::new(environment)
+    // Best effort: a tool call reports the same problem to whoever can act on it.
+    let server = SmbMcpServer::new(environment);
+    if let Err(error) = migrate_legacy(environment).await {
+        tracing::warn!("Could not move the old login: {error}");
+    }
+    // Fixes the account now, not at the first tool call.
+    if let Err(error) = server.session.scope(environment) {
+        tracing::warn!("Could not read the logged-in accounts: {error}");
+    }
+    let running = server
         .serve(xcrs::mcp::compatible_stdio().await?)
         .await
         .map_err(|e| anyhow!("Failed to start MCP server: {e}"))?;
@@ -3900,6 +4768,8 @@ mod tests {
 
         for cloud_only in [
             "me",
+            "account_list",
+            "account_use",
             "onboarding_show",
             "onboarding_update",
             "project_list",
@@ -3933,6 +4803,16 @@ mod tests {
             "tenant_update",
             "tenant_delete",
             "tenant_use",
+            "tenant_member_list",
+            "tenant_member_set_role",
+            "tenant_member_removal",
+            "tenant_member_remove",
+            "tenant_transfer_list",
+            "tenant_transfer_show",
+            "tenant_transfer_start",
+            "tenant_transfer_accept",
+            "tenant_transfer_complete",
+            "tenant_transfer_cancel",
             "deploy_plan",
             "deploy_upgrade",
             "billing_portal",
@@ -3948,11 +4828,34 @@ mod tests {
             "mail_send",
             "mail_message_list",
             "mail_message_show",
+            "mail_audience_list",
+            "mail_audience_new",
+            "mail_audience_delete",
+            "mail_contact_list",
+            "mail_contact_add",
+            "mail_contact_import",
+            "mail_contact_delete",
+            "mail_broadcast_list",
+            "mail_broadcast_show",
+            "mail_broadcast_new",
+            "mail_broadcast_update",
+            "mail_broadcast_check",
+            "mail_broadcast_test",
+            "mail_broadcast_send",
+            "mail_broadcast_cancel",
+            "mail_broadcast_delete",
+            "mail_sequence_list",
+            "mail_sequence_new",
+            "mail_sequence_update",
+            "mail_sequence_delete",
             "auth_app_list",
             "auth_app_show",
             "auth_app_new",
             "auth_app_update",
             "auth_app_delete",
+            "auth_branding_show",
+            "auth_branding_set",
+            "auth_clients_list",
             "auth_sending_show",
             "auth_sending_setup",
             "auth_sending_publish",
@@ -3962,6 +4865,10 @@ mod tests {
             "run_runner_tags_set",
             "gresiq_app_list",
             "gresiq_app_create",
+            "storage_app_show",
+            "storage_app_create",
+            "storage_bucket_create",
+            "storage_bucket_delete",
             "analytics_sites_list",
             "analytics_site_create",
             "analytics_site_update",
@@ -3971,6 +4878,15 @@ mod tests {
             "flags_get",
             "flags_upsert",
             "flags_delete",
+            "crm_list",
+            "crm_show",
+            "crm_projects",
+            "crm_create",
+            "crm_rename",
+            "crm_delete",
+            "crm_settings_list",
+            "crm_setting_set",
+            "crm_leads_sync",
             "admin_settings_list",
             "admin_settings_get",
             "admin_settings_changes",
@@ -4115,6 +5031,12 @@ mod tests {
         assert!(!result.content.is_empty());
         let structured = result.structured_content.expect("structured content");
         assert_eq!(structured["auth_app"]["id"], "client-id");
+        let sent = serde_json::to_string(&result.content).expect("content");
+        assert!(!sent.contains("client-secret"));
+        assert!(!structured.to_string().contains("client-secret"));
+        let listed = json_result(&vec![auth_app]).expect("list result");
+        let listed = serde_json::to_string(&listed.content).expect("content");
+        assert!(!listed.contains("client-secret"));
     }
 
     #[test]
@@ -4130,7 +5052,7 @@ mod tests {
         let tools = SmbMcpServer::cloud_tool_router().list_all();
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
 
-        const AUTOMATION_TOOL_NAMES: [&str; 25] = [
+        const AUTOMATION_TOOL_NAMES: &[&str] = &[
             "device_list",
             "device_select",
             "device_capabilities",
@@ -4158,7 +5080,7 @@ mod tests {
             "window_resize",
         ];
 
-        for automation_only in AUTOMATION_TOOL_NAMES {
+        for &automation_only in AUTOMATION_TOOL_NAMES {
             assert!(
                 !names.contains(&automation_only),
                 "cloud router should not expose automation tool {automation_only:?}"
@@ -4168,22 +5090,29 @@ mod tests {
 
     #[test]
     fn delete_and_overwrite_tools_carry_destructive_hint() {
+        // Tools that delete are found by name. These overwrite or spend, so
+        // they have to be listed.
+        const OTHER_DESTRUCTIVE: &[&str] = &[
+            "admin_settings_set",
+            "domains_buy",
+            "domains_contact_set",
+            "domains_dns_set",
+            "project_init",
+            "run_runner_tags_set",
+        ];
         let tools = SmbMcpServer::cloud_tool_router().list_all();
-        let mut checked = 0;
+        for name in OTHER_DESTRUCTIVE {
+            assert!(
+                tools.iter().any(|tool| tool.name == *name),
+                "{name} is not a tool"
+            );
+        }
         for tool in tools.iter().filter(|tool| {
-            tool.name.ends_with("_delete")
-                || tool.name == "project_init"
-                || tool.name == "run_runner_tags_set"
-                || tool.name == "admin_settings_set"
-                || tool.name == "domains_buy"
-                || tool.name == "domains_contact_set"
-                || tool.name == "domains_dns_set"
+            tool.name.ends_with("_delete") || OTHER_DESTRUCTIVE.contains(&tool.name.as_ref())
         }) {
             let annotations = tool.annotations.as_ref().expect("annotations");
             assert_eq!(annotations.destructive_hint, Some(true), "{}", tool.name);
-            checked += 1;
         }
-        assert_eq!(checked, 13);
     }
 
     #[test]
@@ -4206,14 +5135,21 @@ mod tests {
     // returns a secret must never join this list.
     #[test]
     fn only_secret_free_reads_carry_read_only_hint() {
-        const READ_ONLY: [&str; 35] = [
+        const READ_ONLY: &[&str] = &[
+            "account_list",
             "admin_settings_changes",
             "admin_settings_get",
             "admin_settings_list",
             "analytics_report",
             "analytics_sites_list",
+            "auth_branding_show",
+            "auth_clients_list",
             "auth_sending_show",
             "cloudflare_connection_show",
+            "crm_list",
+            "crm_projects",
+            "crm_settings_list",
+            "crm_show",
             "deploy_plan",
             "deployment_show",
             "deployments",
@@ -4229,9 +5165,15 @@ mod tests {
             "frontend_app_show",
             "godaddy_connection_show",
             "gresiq_app_list",
+            "mail_audience_list",
+            "mail_broadcast_check",
+            "mail_broadcast_list",
+            "mail_broadcast_show",
+            "mail_contact_list",
             "mail_list",
             "mail_message_list",
             "mail_message_show",
+            "mail_sequence_list",
             "mail_show",
             "me",
             "namecheap_connection_show",
@@ -4240,8 +5182,13 @@ mod tests {
             "project_list",
             "project_show",
             "run_runners_list",
+            "storage_app_show",
             "tenant_list",
+            "tenant_member_list",
+            "tenant_member_removal",
             "tenant_show",
+            "tenant_transfer_list",
+            "tenant_transfer_show",
         ];
         let tools = SmbMcpServer::cloud_tool_router().list_all();
         let mut hinted: Vec<&str> = tools

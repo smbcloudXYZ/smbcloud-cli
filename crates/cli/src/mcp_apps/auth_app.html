@@ -200,19 +200,10 @@
     return el;
   }
 
-  function secretField(secret) {
-    if (!secret) return field("Client secret", plain("Not shown. The secret is only returned when the app is created.", true));
-    var shown = false;
-    var value = code("••••••••••••");
-    var reveal = document.createElement("button");
-    reveal.type = "button";
-    reveal.textContent = "Reveal";
-    reveal.addEventListener("click", function () {
-      shown = !shown;
-      value.textContent = shown ? secret : "••••••••••••";
-      reveal.textContent = shown ? "Hide" : "Reveal";
-    });
-    return field("Client secret", value, [reveal, copyButton(function () { return secret; })]);
+  // Tools never return the secret, so the card points at the terminal instead.
+  function secretField(id) {
+    var command = "smb auth show --id " + id + " --show-secret";
+    return field("Client secret", code(command), [copyButton(function () { return command; })]);
   }
 
   function check(state, label, detail) {
@@ -269,7 +260,7 @@
       card.appendChild(project);
     }
     card.appendChild(field("Client ID", code(app.id), [copyButton(function () { return app.id; })]));
-    card.appendChild(secretField(app.secret));
+    card.appendChild(secretField(app.id));
     card.appendChild(field(
       "Support email",
       app.support_email ? plain(app.support_email) : plain("Not set", true)
