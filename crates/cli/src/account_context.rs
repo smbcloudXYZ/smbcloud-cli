@@ -19,12 +19,21 @@ use {
     smbcloud_network::environment::Environment,
     std::{
         future::Future,
-        sync::{Arc, Mutex, OnceLock},
+        sync::{Arc, Mutex, OnceLock, PoisonError},
     },
 };
 
 /// Set once in `main`, like CI mode, so deep code needs no extra parameter.
 static NAMED: OnceLock<i32> = OnceLock::new();
+
+/// `smb --mcp` sets this for the commands it runs when nobody chose an account:
+/// act as this one, unless another is remembered for the project.
+pub const SESSION_ENV: &str = "SMB_SESSION_ACCOUNT";
+
+static SESSION: OnceLock<i32> = OnceLock::new();
+
+/// The account `smb deploy` or `smb migrate` settled on for the project at hand.
+static PROJECT: Mutex<Option<i32>> = Mutex::new(None);
 
 /// A tenant and project selection that lives in memory.
 pub type Selection = Arc<Mutex<Config>>;
@@ -102,9 +111,30 @@ pub fn named() -> Option<i32> {
         .or_else(|| NAMED.get().copied())
 }
 
-/// The account to act as: the named one, else the active one.
+pub fn use_for_project(id: Option<i32>) {
+    *PROJECT.lock().unwrap_or_else(PoisonError::into_inner) = id;
+}
+
+pub fn name_session(id: i32) {
+    // Set once, from `main`.
+    let _ = SESSION.set(id);
+}
+
+/// The account of the MCP session that runs this command, if nobody chose one.
+pub fn session() -> Option<i32> {
+    SESSION.get().copied()
+}
+
+fn acting() -> Option<i32> {
+    named()
+        .or_else(|| *PROJECT.lock().unwrap_or_else(PoisonError::into_inner))
+        .or_else(session)
+}
+
+/// The account to act as: the named one, the one for the project, the one of
+/// the MCP session, else the active one.
 pub fn current(accounts: &Accounts) -> Result<Option<(i32, &Account)>> {
-    let Some(id) = named() else {
+    let Some(id) = acting() else {
         return Ok(accounts.active());
     };
     match accounts.accounts.get(&id) {
@@ -114,7 +144,7 @@ pub fn current(accounts: &Accounts) -> Result<Option<(i32, &Account)>> {
 }
 
 pub fn current_mut(accounts: &mut Accounts) -> Result<Option<&mut Account>> {
-    let Some(id) = named() else {
+    let Some(id) = acting() else {
         return Ok(accounts.active_mut());
     };
     match accounts.accounts.get_mut(&id) {

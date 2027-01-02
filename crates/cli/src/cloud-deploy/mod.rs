@@ -12,6 +12,7 @@ pub mod process_deploy_rust;
 pub mod process_deploy_static_site;
 pub mod process_deploy_swift;
 pub mod process_migrate;
+mod project_account;
 mod remote_messages;
 pub(crate) mod setup_create_new_project;
 pub(crate) mod setup_project;

@@ -158,6 +158,12 @@ async fn main() {
 /// Apply `--account` or `SMB_ACCOUNT`, before anything reads a token.
 async fn choose_account(cli: &Cli) -> Result<()> {
     let Some(name) = cli.account.as_deref() else {
+        if let Ok(value) = std::env::var(account_context::SESSION_ENV) {
+            let id = value
+                .parse()
+                .map_err(|_| anyhow!("{} is not an account id.", account_context::SESSION_ENV))?;
+            account_context::name_session(id);
+        }
         return Ok(());
     };
     match cli.account_use() {

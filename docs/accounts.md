@@ -45,6 +45,19 @@ that only another account can see.
 Everything else that talks to the API (deploys, `smb mcp`, `smb agent`) uses the
 active account, unless you name another one.
 
+## Deploying a project of another account
+
+When nobody named an account and the active one cannot open the project, `smb
+deploy` and `smb migrate` look for a logged-in account that can, ask before using
+it, and remember your answer for that project on this computer. The active
+account does not change.
+
+With `--ci`, or without a terminal, nothing is asked: a remembered choice is
+used, and otherwise the command stops and names the `--account` flag to add.
+`--account` and `SMB_ACCOUNT` win over a remembered choice, and then no other
+account is tried. A network or server error stops the command; it is never read
+as "this account has no access".
+
 ## Accounts remembered per project
 
 `smb account projects` lists which account this computer uses to deploy each
