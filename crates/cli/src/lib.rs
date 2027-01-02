@@ -22,6 +22,7 @@ pub mod interface;
 pub mod mail;
 pub mod mcp;
 pub mod onboarding;
+pub mod private_file;
 pub mod project;
 pub mod run;
 mod session_config;

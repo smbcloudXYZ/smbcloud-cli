@@ -9,7 +9,6 @@ use {
     },
     anyhow::{anyhow, Result},
     dialoguer::{console::Term, theme::ColorfulTheme, Input, Password, Select},
-    log::debug,
     reqwest::{Client, StatusCode},
     serde::Serialize,
     smbcloud_auth::signup::signup,
@@ -88,17 +87,14 @@ async fn signup_input_password_step(env: Environment, email: String) -> Result<C
 
 async fn signup_with_github(env: Environment) -> Result<CommandResult> {
     match authorize_github(&env).await {
-        Ok(code) => {
-            debug!("Code: {:#?}", code);
-            Ok(CommandResult {
-                spinner: Spinner::new(
-                    spinners::Spinners::BouncingBall,
-                    succeed_message("Requesting GitHub token"),
-                ),
-                symbol: succeed_symbol(),
-                msg: succeed_message("Finished requesting GitHub token!"),
-            })
-        }
+        Ok(_) => Ok(CommandResult {
+            spinner: Spinner::new(
+                spinners::Spinners::BouncingBall,
+                succeed_message("Requesting GitHub token"),
+            ),
+            symbol: succeed_symbol(),
+            msg: succeed_message("Finished requesting GitHub token!"),
+        }),
         Err(e) => {
             let error = anyhow!("Failed to get code from channel: {e}");
             Err(error)

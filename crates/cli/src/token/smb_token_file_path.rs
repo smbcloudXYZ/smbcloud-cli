@@ -1,4 +1,5 @@
 use {
+    crate::private_file,
     dirs::home_dir,
     log::debug,
     smbcloud_network::environment::Environment,
@@ -14,6 +15,10 @@ pub fn smb_token_file_path(env: Environment) -> Option<PathBuf> {
             let token_path = [&env.smb_dir(), "/token"].join("");
             let token_file = home_path.join(Path::new(&token_path));
             if token_file.exists() && token_file.is_file() {
+                // Older releases wrote it readable by other users.
+                if let Err(e) = private_file::restrict(&token_file) {
+                    debug!("Could not restrict the token file: {e}");
+                }
                 return Some(token_file);
             }
             None

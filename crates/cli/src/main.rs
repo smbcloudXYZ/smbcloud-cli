@@ -25,54 +25,24 @@ use {
         gresiq::process_gresiq,
         mail::process::process_mail,
         onboarding::process_onboarding,
+        private_file,
         project::{crud_create::process_project_init, process::process_project},
         run::process_run,
         storage::process_storage,
         tenant::process::process_tenant,
     },
     smbcloud_network::environment::Environment,
-    std::{
-        fs::{create_dir_all, OpenOptions},
-        path::PathBuf,
-        str::FromStr,
-    },
+    std::{fs::create_dir_all, str::FromStr},
     tracing::subscriber::set_global_default,
     tracing_bunyan_formatter::{BunyanFormattingLayer, JsonStorageLayer},
     tracing_subscriber::{filter::LevelFilter, prelude::*, EnvFilter},
 };
 
 fn setup_logging(env: Environment, level: Option<EnvFilter>) -> Result<()> {
-    // Log in the current directory
-    let log_path = match home::home_dir() {
-        Some(path) => {
-            create_dir_all(path.join(env.smb_dir()))?;
-            let log_path = [
-                path.to_str().unwrap(),
-                "/",
-                &env.smb_dir(),
-                "/smbcloud-cli.log",
-            ]
-            .join("");
-            // Create the file if it doesn't exist
-            let _file = OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(&log_path)?;
-
-            PathBuf::from(log_path)
-        }
-        None => {
-            return Err(anyhow!("Could not find home directory."));
-        }
-    };
-
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(log_path)
-        .unwrap();
+    let home = home::home_dir().ok_or_else(|| anyhow!("Could not find home directory."))?;
+    let log_dir = home.join(env.smb_dir());
+    create_dir_all(&log_dir)?;
+    let file = private_file::create(&log_dir.join("smbcloud-cli.log"))?;
 
     let env_filter = if let Some(filter) = level {
         filter
