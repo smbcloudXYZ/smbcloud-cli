@@ -8,7 +8,7 @@
 //! lives in the home directory and tracks which tenant/project the CLI
 //! session is currently operating against, independent of cwd.
 
-use crate::accounts::Accounts;
+use crate::{account_context, accounts::Accounts};
 use anyhow::{anyhow, Result};
 use smbcloud_model::{app::App, project::Config, project::Project, tenant::Tenant};
 use smbcloud_network::environment::Environment;
@@ -46,28 +46,27 @@ fn write_legacy(env: Environment, config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// The selection of the active account, so each account keeps its own tenant
+/// The selection of the account acted as, so each account keeps its own tenant
 /// and project. With no active account it falls back to `config.toml`.
 pub fn read(env: Environment) -> Result<Config> {
     let accounts = Accounts::load(&Accounts::dir(env)?)?;
-    match accounts.active() {
+    match account_context::current(&accounts)? {
         Some((_, account)) => Ok(account.session.clone()),
         None => read_legacy(env),
     }
 }
 
-/// Change the active account's selection and return the result.
+/// Change that account's selection and return the result.
 fn change(env: Environment, change: impl FnOnce(&mut Config)) -> Result<Config> {
     let dir = Accounts::dir(env)?;
-    if Accounts::load(&dir)?.active().is_none() {
+    if account_context::current(&Accounts::load(&dir)?)?.is_none() {
         let mut config = read_legacy(env)?;
         change(&mut config);
         write_legacy(env, &config)?;
         return Ok(config);
     }
     Accounts::update(&dir, |accounts| {
-        let account = accounts
-            .active_mut()
+        let account = account_context::current_mut(accounts)?
             .ok_or_else(|| anyhow!("You are not logged in. Run `smb login` first."))?;
         change(&mut account.session);
         Ok(account.session.clone())

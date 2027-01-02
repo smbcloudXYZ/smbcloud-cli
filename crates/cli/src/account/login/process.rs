@@ -4,6 +4,7 @@ use {
             lib::{authorize_github, store_token},
             signup::{do_signup, signup_with_email, SignupMethod},
         },
+        account_context,
         ci::{interactive_message, is_ci},
         cli::CommandResult,
         client,
@@ -43,6 +44,13 @@ pub async fn process_login(env: Environment, _is_logged_in: Option<bool>) -> Res
     // the token must be provisioned ahead of time at ~/.smb/token.
     if is_ci() {
         return Err(anyhow!(fail_message(&interactive_message("Login"))));
+    }
+    // Commands offer a login when the session has expired. Signing in there could
+    // add a different account than the one that was named.
+    if account_context::named().is_some() {
+        return Err(anyhow!(fail_message(
+            "The session of the named account has expired. Run `smb login` on its own to renew it."
+        )));
     }
 
     // Logging in while already logged in adds another account. Bring a

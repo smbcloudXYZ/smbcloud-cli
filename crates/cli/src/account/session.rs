@@ -2,7 +2,7 @@
 
 use {
     crate::{
-        accounts::Accounts, client, deploy::process_deploy_artifact::env_token,
+        account_context, accounts::Accounts, client, deploy::process_deploy_artifact::env_token,
         token::get_smb_token::get_smb_token,
     },
     smbcloud_auth::me::me,
@@ -22,9 +22,9 @@ pub async fn explain_refusal(env: Environment, error: &anyhow::Error) -> Option<
         return None;
     }
     let token = get_smb_token(env).ok()?;
-    let email = Accounts::load(&Accounts::dir(env).ok()?)
+    let accounts = Accounts::load(&Accounts::dir(env).ok()?).ok()?;
+    let email = account_context::current(&accounts)
         .ok()?
-        .active()
         .map(|(_, account)| account.email.clone());
     match me(env, client(), &token).await {
         Ok(user) => Some(format!("{} is not allowed to do this.", user.email)),

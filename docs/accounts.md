@@ -16,6 +16,24 @@ With more than two accounts, `smb switch` without an address asks which one.
 `smb account switch` and `smb account logout` are the same commands under the
 `account` group.
 
+## Act as another account without switching
+
+`smb switch` changes the account for every terminal and agent on the computer.
+To use another logged-in account for one command, name it by email or by id:
+
+```bash
+smb --account me@example.com deploy
+SMB_ACCOUNT=me@example.com smb project list   # or export it for one terminal
+```
+
+`--account` wins over `SMB_ACCOUNT`, and both win over the active account. The
+command also uses that account's own tenant and project. If the account is not
+logged in, the command stops; it never falls back to the active one. An empty
+name is an error too.
+
+`login`, `logout` and `switch` do not take `--account`. `smb --account
+me@example.com agent` locks the agent's smbCloud tools to that account.
+
 ## What is kept per account
 
 Each account has its own token **and its own session**: the tenant and project
@@ -24,7 +42,7 @@ back the selection that account had, so one account is never sent a tenant id
 that only another account can see.
 
 Everything else that talks to the API (deploys, `smb mcp`, `smb agent`) uses the
-active account.
+active account, unless you name another one.
 
 ## Where it is stored
 
@@ -38,5 +56,5 @@ run `smb login`, `smb switch`, `smb logout` or `smb account list`. The token fil
 is still read until then, and it is still how CI supplies a token (see
 [CI mode](ci.md)).
 
-`SMB_TOKEN` is unaffected: where it is supported (deploys), it overrides the
-active account.
+`SMB_TOKEN` is unaffected: where it is supported (`smb deploy` and `smb env`), it
+overrides the active account. Setting it and naming an account is an error.
