@@ -185,6 +185,11 @@ impl Accounts {
     pub fn next(&self) -> Result<Next> {
         match self.accounts.len() {
             0 => Err(anyhow!("You are not logged in. Run `smb login` first.")),
+            // Signing out of the agent can leave the only account inactive.
+            1 if self.active().is_none() => {
+                let only = self.accounts.keys().next();
+                Ok(Next::Toggle(*only.expect("one account")))
+            }
             1 => Err(anyhow!(
                 "Only one account is logged in. Run `smb login` to add another."
             )),
@@ -314,6 +319,9 @@ mod tests {
         assert!(Accounts::default().next().is_err());
         accounts.remove(2);
         assert!(accounts.next().is_err());
+        accounts.active = None;
+        assert_eq!(accounts.next().unwrap(), Next::Toggle(1));
+        accounts.set_active(1).unwrap();
         accounts.upsert(2, "bob@example.com", "tb");
         accounts.upsert(3, "carol@example.com", "tc");
         assert_eq!(accounts.next().unwrap(), Next::Prompt);

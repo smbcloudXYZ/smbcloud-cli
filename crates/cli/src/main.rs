@@ -5,12 +5,11 @@ use {
     smbcloud_cli::{
         account::{
             login::process_login, logout::process_logout, me::process_me, process_account,
-            switch::process_switch,
+            session::explain_refusal, switch::process_switch,
         },
         admin_settings::process_admin_settings,
         agent,
         analytics::process_analytics,
-        clear_smb_token,
         cli::{AdminCommands, AgentArgs, Cli, CommandResult, Commands},
         cloud_auth::process::process_cloud_auth,
         controlkit::process_controlkit,
@@ -132,20 +131,15 @@ async fn main() {
             std::process::exit(0);
         }
         Err(e) => {
-            if e.to_string().contains("Unauthorized access.") {
-                let _ = clear_smb_token(environment);
-                println!(
-                    "\n{} {}",
-                    style("✘".to_string()).for_stderr().red(),
-                    style("Your session has expired. Please login again with `smb login`.").red()
-                );
-            } else {
-                println!(
-                    "\n{} {}",
-                    style("✘".to_string()).for_stderr().red(),
-                    style(e).red()
-                );
-            }
+            let message = match explain_refusal(environment, &e).await {
+                Some(message) => message,
+                None => e.to_string(),
+            };
+            println!(
+                "\n{} {}",
+                style("✘".to_string()).for_stderr().red(),
+                style(message).red()
+            );
             std::process::exit(1);
         }
     }
