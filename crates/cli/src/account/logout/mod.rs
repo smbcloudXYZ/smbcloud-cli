@@ -7,7 +7,7 @@ use {
         token::smb_token_file_path::smb_token_file_path,
         ui::{fail_message, fail_symbol, highlight, prompt, succeed_message, succeed_symbol},
     },
-    anyhow::Result,
+    anyhow::{anyhow, Result},
     log::debug,
     smbcloud_auth::logout::logout,
     smbcloud_model::error_codes::{ErrorCode, ErrorResponse},
@@ -20,10 +20,10 @@ use {
 pub async fn process_logout(env: Environment, user: Option<String>) -> Result<CommandResult> {
     crate::account::migrate::migrate_legacy(env).await?;
     let dir = Accounts::dir(env)?;
-    let mut accounts = Accounts::load(&dir)?;
+    let accounts = Accounts::load(&dir)?;
 
     let id = match &user {
-        Some(email) => Some(find_account(env, &mut accounts, email).await?),
+        Some(email) => Some(find_account(env, email).await?),
         None => accounts.active().map(|(id, _)| id),
     };
 
@@ -46,7 +46,10 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
         };
     };
 
-    let account = accounts.accounts[&id].clone();
+    let account = Accounts::load(&dir)?
+        .accounts
+        .remove(&id)
+        .ok_or_else(|| anyhow!("That account is no longer logged in."))?;
     // In --ci mode this defaults to "yes": running `smb --ci logout` is an
     // explicit request, so proceed without prompting.
     let confirm = prompt::confirm(&format!("Log out of {}? y/n", account.email), true)?;
@@ -74,18 +77,24 @@ pub async fn process_logout(env: Environment, user: Option<String>) -> Result<Co
         Err(_) => true,
     };
 
-    let was_active = accounts.active == Some(id);
-    let next = accounts.remove(id);
-    accounts.save(&dir)?;
+    // The account that takes over, if the one leaving was active.
+    let next = Accounts::update(&dir, |accounts| {
+        let was_active = accounts.active == Some(id);
+        accounts.remove(id);
+        Ok(accounts
+            .active()
+            .filter(|_| was_active)
+            .map(|(_, account)| account.email.clone()))
+    })?;
     if let Some(path) = smb_token_file_path(env) {
         fs::remove_file(path)?;
     }
 
-    let mut msg = match next.filter(|_| was_active) {
+    let mut msg = match next {
         Some(next) => format!(
             "Logged out {}. Switched to {}.",
             highlight(&account.email),
-            highlight(&accounts.accounts[&next].email)
+            highlight(&next)
         ),
         None => format!("Logged out {}.", highlight(&account.email)),
     };

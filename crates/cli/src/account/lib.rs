@@ -19,7 +19,6 @@ use {
     },
     spinners::Spinner,
     std::{
-        fs::create_dir_all,
         io::{BufRead, BufReader, Write},
         net::{TcpListener, TcpStream},
         sync::mpsc::{self, Receiver, Sender},
@@ -241,13 +240,13 @@ pub async fn save_token(env: Environment, response: &Response) -> Result<()> {
 pub async fn store_token(env: Environment, token: String) -> Result<()> {
     let token = token.trim().to_string();
     let dir = Accounts::dir(env)?;
-    create_dir_all(&dir)?;
-    let mut accounts = Accounts::load(&dir)?;
 
     match me(env, client(), &token).await {
         Ok(user) => {
-            accounts.upsert(user.id, &user.email, &token);
-            accounts.save(&dir)?;
+            Accounts::update(&dir, |accounts| {
+                accounts.upsert(user.id, &user.email, &token);
+                Ok(())
+            })?;
             // The old file would otherwise outlive the account it belonged to.
             if let Some(path) = smb_token_file_path(env) {
                 std::fs::remove_file(path)?;
@@ -257,8 +256,10 @@ pub async fn store_token(env: Environment, token: String) -> Result<()> {
         Err(e) => {
             debug!("Could not look up the account for the new token: {e}");
             // Let the legacy file win until it is migrated.
-            accounts.active = None;
-            accounts.save(&dir)?;
+            Accounts::update(&dir, |accounts| {
+                accounts.active = None;
+                Ok(())
+            })?;
             write_legacy_token(&dir, &token)
         }
     }

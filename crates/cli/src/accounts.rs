@@ -18,12 +18,14 @@ use {
     smbcloud_network::environment::Environment,
     std::{
         collections::BTreeMap,
-        fs,
+        fs::{self, File, OpenOptions},
+        io::{ErrorKind, Write},
         path::{Path, PathBuf},
     },
 };
 
 const FILE_NAME: &str = "accounts.json";
+const LOCK_NAME: &str = "accounts.lock";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Account {
@@ -71,20 +73,36 @@ impl Accounts {
         match fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text)
                 .with_context(|| format!("{} is not valid JSON.", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("Could not read {}.", path.display())),
         }
     }
 
-    /// Write atomically and owner-only.
-    pub fn save(&self, dir: &Path) -> Result<()> {
+    /// Change the stored accounts. This is the only way to write them.
+    ///
+    /// Other `smb` processes (terminals, MCP servers) share the file, so the
+    /// change is applied to what is on disk now, under a lock, and not to a copy
+    /// loaded earlier. Nothing is written if `change` fails. Do network calls
+    /// before calling this: every other `smb` waits while it runs.
+    pub fn update<T>(dir: &Path, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         fs::create_dir_all(dir).with_context(|| format!("Could not create {}.", dir.display()))?;
+        let _lock = lock(dir)?;
+        let mut accounts = Self::load(dir)?;
+        let changed = change(&mut accounts)?;
+        accounts.save(dir)?;
+        Ok(changed)
+    }
+
+    /// Write atomically. The temporary file is owner-only from the start.
+    fn save(&self, dir: &Path) -> Result<()> {
         let path = Self::path(dir);
-        let tmp = dir.join(format!("{FILE_NAME}.tmp"));
-        fs::write(&tmp, serde_json::to_string_pretty(self)?)
-            .with_context(|| format!("Could not write {}.", tmp.display()))?;
-        restrict_permissions(&tmp)?;
-        fs::rename(&tmp, &path).with_context(|| format!("Could not write {}.", path.display()))
+        let context = || format!("Could not write {}.", path.display());
+        let mut file = tempfile::NamedTempFile::new_in(dir).with_context(context)?;
+        file.write_all(serde_json::to_string_pretty(self)?.as_bytes())
+            .with_context(context)?;
+        file.as_file().sync_all().with_context(context)?;
+        file.persist(&path).with_context(context)?;
+        Ok(())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -179,18 +197,26 @@ impl Accounts {
     }
 }
 
-#[cfg(unix)]
-fn restrict_permissions(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-        .with_context(|| format!("Could not set permissions on {}.", path.display()))
-}
-
-#[cfg(not(unix))]
-fn restrict_permissions(_path: &Path) -> Result<()> {
-    // Windows inherits the user-profile ACL, which is already owner-only.
-    Ok(())
+/// Wait for the lock on `accounts.json`, released when the file is dropped. It
+/// is a file of its own because saving replaces `accounts.json`, and a lock on
+/// the replaced file would no longer keep anyone out.
+fn lock(dir: &Path) -> Result<File> {
+    let path = dir.join(LOCK_NAME);
+    let context = || format!("Could not lock {}.", path.display());
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .with_context(context)?;
+    match file.lock() {
+        // Some network file systems have no locks. Logging in must still work.
+        Err(e) if e.kind() == ErrorKind::Unsupported => {
+            log::warn!("{} cannot be locked: {e}", path.display());
+        }
+        locked => locked.with_context(context)?,
+    }
+    Ok(file)
 }
 
 #[cfg(test)]
@@ -327,6 +353,47 @@ mod tests {
                 .mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn concurrent_updates_lose_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::thread::scope(|scope| {
+            for id in 0..32 {
+                let dir = dir.path();
+                scope.spawn(move || {
+                    Accounts::update(dir, |accounts| {
+                        accounts.upsert(id, &format!("user{id}@example.com"), "t");
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(Accounts::load(dir.path()).unwrap().accounts.len(), 32);
+    }
+
+    #[test]
+    fn a_failed_change_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        two().save(dir.path()).unwrap();
+        let result: Result<()> = Accounts::update(dir.path(), |accounts| {
+            accounts.remove(1);
+            Err(anyhow!("stop"))
+        });
+        assert!(result.is_err());
+        assert_eq!(Accounts::load(dir.path()).unwrap().accounts.len(), 2);
+    }
+
+    #[test]
+    fn a_corrupt_file_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(Accounts::path(dir.path()), "{ nope").unwrap();
+        assert!(Accounts::update(dir.path(), |_| Ok(())).is_err());
+        assert_eq!(
+            fs::read_to_string(Accounts::path(dir.path())).unwrap(),
+            "{ nope"
+        );
     }
 
     #[test]
