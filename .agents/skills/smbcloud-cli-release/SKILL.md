@@ -181,6 +181,9 @@ these hold:
    upload issue is complete.
 3. For a minor or major CLI bump, the monorepo release named in step 6 of that flow is
    published.
+4. Once `@smbcloud/cli` at this version is on npm, the Codex CLI plugin pins it: raise the
+   version in `packaging/codex/smbcloud-cli/mcp.json` through a pull request into
+   `development`. No release script does this. See `docs/openai-plugin.md`.
 
 ### OpenAI plugin: the manual step
 
