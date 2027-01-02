@@ -3527,6 +3527,7 @@ impl SmbMcpServer {
             name: args.name,
             domain: args.domain,
             aws_region: args.aws_region,
+            ..Default::default()
         };
         if update.is_empty() {
             return Err(invalid_request(

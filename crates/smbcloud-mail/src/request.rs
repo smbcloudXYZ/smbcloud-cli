@@ -1,7 +1,26 @@
-use reqwest::{RequestBuilder, StatusCode};
+use reqwest::{Client, Method, RequestBuilder, StatusCode};
 use serde_json::Value;
 use smbcloud_model::error_codes::{ErrorCode, ErrorResponse};
-use smbcloud_network::network::{log_send_error, parse_error_response};
+use smbcloud_network::{
+    environment::Environment,
+    network::{log_send_error, parse_error_response},
+};
+use smbcloud_networking::{constants::SMB_USER_AGENT, smb_client::SmbClient};
+
+use crate::url_builder::build_url;
+
+pub(crate) fn authorized(
+    env: Environment,
+    client: (&SmbClient, &str),
+    access_token: &str,
+    method: Method,
+    segments: &[&str],
+) -> RequestBuilder {
+    Client::new()
+        .request(method, build_url(env, client, segments))
+        .header("Authorization", access_token)
+        .header("User-agent", SMB_USER_AGENT)
+}
 
 pub(crate) async fn request_empty(builder: RequestBuilder) -> Result<(), ErrorResponse> {
     let response = builder.send().await.map_err(|e| {

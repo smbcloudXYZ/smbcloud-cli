@@ -3,6 +3,15 @@ use {
     smbcloud_networking::{smb_base_url_builder, smb_client::SmbClient},
 };
 
+/// `segments` joined onto the API base, for routes without query parameters.
+pub(crate) fn build_url(env: Environment, client: (&SmbClient, &str), segments: &[&str]) -> String {
+    let mut url_builder = smb_base_url_builder(env, client);
+    for segment in segments {
+        url_builder.add_route(segment);
+    }
+    url_builder.build()
+}
+
 pub(crate) fn build_mail_apps_url(
     env: Environment,
     client: (&SmbClient, &str),
