@@ -330,7 +330,7 @@ impl Cli {
                 AccountUse::Refused
             }
             Some(Commands::Account { command }) => match command {
-                AccountCommands::List {} => AccountUse::None,
+                AccountCommands::List {} | AccountCommands::Projects { .. } => AccountUse::None,
                 AccountCommands::Signup {}
                 | AccountCommands::Login {}
                 | AccountCommands::Logout { .. }
@@ -450,6 +450,7 @@ mod tests {
             (vec!["smb", "deploy"], AccountUse::ActsOrDeployToken),
             (vec!["smb", "--mcp"], AccountUse::Acts),
             (vec!["smb", "account", "list"], AccountUse::None),
+            (vec!["smb", "account", "projects"], AccountUse::None),
             (vec!["smb", "login"], AccountUse::Refused),
             (vec!["smb", "logout"], AccountUse::Refused),
             (vec!["smb", "switch"], AccountUse::Refused),

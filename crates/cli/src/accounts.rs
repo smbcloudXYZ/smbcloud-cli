@@ -86,7 +86,7 @@ impl Accounts {
     /// before calling this: every other `smb` waits while it runs.
     pub fn update<T>(dir: &Path, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         fs::create_dir_all(dir).with_context(|| format!("Could not create {}.", dir.display()))?;
-        let _lock = lock(dir)?;
+        let _lock = lock(dir, LOCK_NAME)?;
         let mut accounts = Self::load(dir)?;
         let changed = change(&mut accounts)?;
         accounts.save(dir)?;
@@ -205,8 +205,8 @@ impl Accounts {
 /// Wait for the lock on `accounts.json`, released when the file is dropped. It
 /// is a file of its own because saving replaces `accounts.json`, and a lock on
 /// the replaced file would no longer keep anyone out.
-fn lock(dir: &Path) -> Result<File> {
-    let path = dir.join(LOCK_NAME);
+pub(crate) fn lock(dir: &Path, name: &str) -> Result<File> {
+    let path = dir.join(name);
     let context = || format!("Could not lock {}.", path.display());
     let file = OpenOptions::new()
         .create(true)

@@ -26,6 +26,7 @@ mod mcp_session;
 pub mod onboarding;
 pub mod private_file;
 pub mod project;
+pub mod project_accounts;
 pub mod run;
 mod session_config;
 pub mod storage;
